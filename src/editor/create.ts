@@ -101,7 +101,7 @@ import type {
   EditorHandle,
   CreateOptions,
 } from "./create-types";
-import { clampSelectionRange, type EditorSelectionRange } from "./selection-range";
+import type { EditorSelectionRange } from "./selection-range";
 import { ensureProseTrailingLine } from "./trailing-line";
 
 
@@ -351,7 +351,30 @@ export async function createEditor(options: CreateOptions): Promise<EditorHandle
     editor.action((ctx) => {
       const view = ctx.get(editorViewCtx);
       const { state } = view;
-      const bounded = clampSelectionRange(selection, state.doc.content.size);
+      // Text selections end inside the final block (before its closing token).
+      // `doc.content.size` is already past that block, where ProseMirror maps a
+      // caret to a new trailing paragraph as soon as text is inserted. The
+      // editor also appends a virtual empty paragraph; an out-of-range caret
+      // belongs at the end of the last real block rather than after that tail.
+      const maximum = Math.max(0, state.doc.content.size - 1);
+      const tail = state.doc.lastChild;
+      const virtualTail =
+        state.doc.childCount > 1 &&
+        tail?.type.name === "paragraph" &&
+        tail.content.size === 0;
+      const realMaximum = virtualTail
+        ? Math.max(0, maximum - (tail?.nodeSize ?? 0))
+        : maximum;
+      const bounded = {
+        anchor:
+          selection.anchor > maximum
+            ? realMaximum
+            : Math.max(0, Math.min(selection.anchor, maximum)),
+        head:
+          selection.head > maximum
+            ? realMaximum
+            : Math.max(0, Math.min(selection.head, maximum)),
+      };
       let nextSelection = TextSelection.between(
         state.doc.resolve(bounded.anchor),
         state.doc.resolve(bounded.head),

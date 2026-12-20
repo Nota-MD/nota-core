@@ -6,6 +6,7 @@
 
 
 import { pageNonce } from "@/styles/inline-style";
+import { mermaidErrorDiagramSvg } from "@/editor/mermaid-error-diagram";
 
 const bufferSaveLimit = 50;
 
@@ -152,10 +153,10 @@ export async function render(source2: string, theme: ImageTableTheme): Promise<R
       const { svg } = await mermaid.render(editNumber, source2);
       return { state: "ok", imageShape: svg };
     } catch (e) {
-      const imageShape =
-        document.querySelector(`#d${editNumber} svg`)?.outerHTML ?? null;
+      const clearMessage = raiseGetClearMessage(e);
+      const imageShape = mermaidErrorDiagramSvg(clearMessage, editNumber);
       clearRemoveRemnantKeep(editNumber);
-      return { state: "error", clearMessage: raiseGetClearMessage(e), imageShape };
+      return { state: "error", clearMessage, imageShape };
     }
   });
 }

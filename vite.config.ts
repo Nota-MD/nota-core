@@ -50,7 +50,10 @@ export default defineConfig({
     target: "es2021",
     cssCodeSplit: false,
     rollupOptions: {
-      input: walk(editorRoot),
+      input: [
+        ...walk(editorRoot),
+        fileURLToPath(new URL("./src/styles/inline-style.ts", import.meta.url)),
+      ],
       preserveEntrySignatures: "exports-only",
       output: {
         format: "es",

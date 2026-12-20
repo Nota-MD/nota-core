@@ -338,6 +338,7 @@
 :where(.editor-mount .ProseMirror) span[data-type="html"] {
   font-family: var(--font-mono), var(--font-cjk-ui);
   font-size: 0.9em;
+  line-height: 0;
   color: var(--fg-faint);
   background: var(--bg-subtle);
   border-radius: var(--radius-sm);

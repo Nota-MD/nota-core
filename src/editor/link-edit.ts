@@ -43,6 +43,21 @@ import type { EditorView } from "prosemirror-view";
 import type { CommandPayload } from "./create-types";
 import { hasDangerousProtocol } from "./url-link";
 
+export function renderedInlineLinkColor(
+  view: EditorView,
+  element: Element | null,
+): string {
+  if (!element) return "";
+  const probe = document.createElement("span");
+  probe.style.cssText =
+    "position:absolute;visibility:hidden;pointer-events:none;color:var(--link)";
+  view.dom.appendChild(probe);
+  const tokenColor = getComputedStyle(probe).color;
+  probe.remove();
+  const renderedColor = getComputedStyle(element).color;
+  return renderedColor === tokenColor ? "" : renderedColor;
+}
+
 
 export interface range {
   from: number;

@@ -127,6 +127,21 @@ export function completeHtmlTagInput(
   options: { indentBlockBodies?: boolean } = {},
 ): HtmlTagCompletion | null {
   if (from !== to || from < 0 || from > source.length) return null;
+  if (typed === ">") {
+    const closing = /<\/([a-z][a-z0-9:-]*)\s*$/i.exec(source.slice(0, from));
+    if (closing) {
+      const closer = `</${closing[1]}>`;
+      const following = source.slice(from, from + closer.length);
+      if (following.toLowerCase() === closer.toLowerCase()) {
+        return {
+          from,
+          to: from + closer.length,
+          insert: ">",
+          selection: from + 1,
+        };
+      }
+    }
+  }
   const opening = openingTagAt(source, from);
   if (!opening) return null;
 

@@ -95,6 +95,21 @@ testCase("existing closing tags do not duplicate", () => {
   equal(completeHtmlTagInput(source, 4, 4, ">"), null, "existing close");
 });
 
+testCase("typing a closing tag steps over the generated matching closer", () => {
+  const source = "<div>hello html</div</div>";
+  const position = source.indexOf("</div") + 5;
+  equal(
+    completeHtmlTagInput(source, position, position, ">"),
+    {
+      from: position,
+      to: position + "</div>".length,
+      insert: ">",
+      selection: position + 1,
+    },
+    "closing tag step-over",
+  );
+});
+
 testCase("quoted greater-than signs are not treated as tag ends", () => {
   const source = `<div title=">">`;
   equal(completeHtmlTagInput(source, 12, 12, ">"), null, "opening already complete");

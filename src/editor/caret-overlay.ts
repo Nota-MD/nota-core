@@ -109,7 +109,15 @@ class CaretOverlay {
     const motionDistance = previous
       ? Math.hypot(box.left - previous.left, box.top - previous.top)
       : 0;
-    if (!animate || (ownerChanged && !previous) || motionDistance > maximumMotionDistance) {
+    const smoothMotion =
+      animate &&
+      document.documentElement.dataset.smoothCaret === "on" &&
+      !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+    if (
+      !smoothMotion ||
+      (ownerChanged && !previous) ||
+      motionDistance > maximumMotionDistance
+    ) {
       this.jumpTo(cursor, box);
     } else if ((ownerChanged || lineChanged) && previous) {
       this.animateStraightPath(cursor, previous, box);

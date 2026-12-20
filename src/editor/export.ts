@@ -56,6 +56,18 @@ import { applyGithubDocsToExport } from "@/editor/github-docs";
 import { coreTranslate as t } from "./core-host";
 import { coreScopeThemeCss } from "./core-host";
 
+export interface exportPageMargins {
+  top: number;
+  right: number;
+  bottom: number;
+  left: number;
+}
+
+export interface exportPageLayout {
+  margins?: exportPageMargins;
+  scale?: number;
+}
+
 export interface exportOptions {
 
 
@@ -93,6 +105,8 @@ export interface exportOptions {
 
 
 
+
+  pageLayout?: exportPageLayout;
 
   title: string;
 }
@@ -649,6 +663,52 @@ const lightPrintStyles = [
 ].join("\n");
 
 
+function boundedNumber(
+  value: number | undefined,
+  minimum: number,
+  maximum: number,
+  fallback: number,
+): number {
+  if (!Number.isFinite(value)) return fallback;
+  return Math.min(maximum, Math.max(minimum, value as number));
+}
+
+function exportLayoutStyles(layout: exportPageLayout | undefined): string {
+  if (!layout) return "";
+  const styleRules: string[] = [];
+  const margins = layout.margins;
+  if (margins) {
+    const top = boundedNumber(margins.top, 0, 400, 0);
+    const right = boundedNumber(margins.right, 0, 400, 0);
+    const bottom = boundedNumber(margins.bottom, 0, 400, 0);
+    const left = boundedNumber(margins.left, 0, 400, 0);
+    const millimeters = (pixels: number): string =>
+      (pixels * 25.4 / 96).toFixed(2);
+    styleRules.push(
+      `@page { margin: ${millimeters(top)}mm ${millimeters(right)}mm ${millimeters(bottom)}mm ${millimeters(left)}mm; }`,
+      `@media screen {
+        body.typora-export[data-export-page-margins="custom"] {
+          box-sizing: border-box;
+          padding: ${top}px ${right}px ${bottom}px ${left}px;
+        }
+      }`,
+      `body.typora-export[data-export-page-margins="custom"] .editor-mount .milkdown {
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+      }`,
+      `body.typora-export[data-export-page-margins="custom"] .editor-mount .ProseMirror {
+        padding-top: 0 !important;
+        padding-bottom: 0 !important;
+      }`,
+    );
+  }
+  const scale = boundedNumber(layout.scale, 0.5, 3, 1);
+  if (Math.abs(scale - 1) > 0.001) {
+    styleRules.push(`body.typora-export .editor-mount { zoom: ${scale}; }`);
+  }
+  return styleRules.join("\n");
+}
+
 function convertMeaningText(s: string): string {
   return s
     .replace(/&/g, "&amp;")
@@ -730,6 +790,8 @@ export async function exportHtml(markdown: string, opts: exportOptions): Promise
 
 
   styleBlocks.push(exportBaseStyles);
+  const layoutStyles = exportLayoutStyles(opts.pageLayout);
+  if (layoutStyles) styleBlocks.push(layoutStyles);
   if (opts.lightOutput) styleBlocks.push(lightPrintStyles);
 
 
@@ -737,6 +799,10 @@ export async function exportHtml(markdown: string, opts: exportOptions): Promise
 
   const documentBody = opts.styled ? externalShellOpenHead + body + externalShellJoinTail : body;
   const headStyle = opts.styled ? `<style>\n${styleBlocks.join("\n")}\n</style>\n` : "";
+  const pageMarginAttribute =
+    opts.styled && opts.pageLayout?.margins
+      ? ' data-export-page-margins="custom"'
+      : "";
 
   return [
     "<!DOCTYPE html>",
@@ -747,7 +813,7 @@ export async function exportHtml(markdown: string, opts: exportOptions): Promise
     `<title>${convertMeaningText(opts.title)}</title>`,
     headStyle + "</head>",
     opts.styled
-      ? `<body class="editor-pane typora-export${opts.lightOutput ? " typora-print" : ""}">${documentBody}</body>`
+      ? `<body class="editor-pane typora-export${opts.lightOutput ? " typora-print" : ""}"${pageMarginAttribute}>${documentBody}</body>`
       : `<body>${documentBody}</body>`,
     "</html>",
     "",

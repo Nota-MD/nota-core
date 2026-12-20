@@ -77,6 +77,7 @@ import {
   Decoration,
   EditorView,
   ViewPlugin,
+  drawSelection,
   highlightActiveLine,
   keymap,
   lineNumbers,
@@ -825,6 +826,7 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
         EditorState.tabSize.of(shrinkEnterWidthDegree.length),
         languageField.init(() => option.initialStartLanguage),
         shareColorPlugin,
+        drawSelection(),
         wholeLineCutPastePlaceManage,
 
 

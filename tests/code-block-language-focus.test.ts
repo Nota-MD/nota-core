@@ -139,6 +139,21 @@ testCase("external document themes cannot clip the language picker below code bl
   );
 });
 
+testCase("document themes cannot paint a second CodeMirror surface inside code fences", () => {
+  assertValue(
+    /\.nota-source-surface > \.cm-editor,[\s\S]*?background:\s*transparent !important;/s.test(
+      blocksCss,
+    ),
+    "a Typora theme can still paint the inner CodeMirror surface over the code frame",
+  );
+  assertValue(
+    /\.nota-source-surface \.cm-gutters\s*\{[\s\S]*?background:\s*transparent !important;/s.test(
+      blocksCss,
+    ),
+    "a document theme can still paint a separate line-number background",
+  );
+});
+
 testCase("code frames are lighter and fold/copy buttons are removed", () => {
   assertValue(
     blocksCss.includes("background: color-mix(in srgb, var(--bg-subtle) 76%, var(--doc-bg));"),
@@ -404,8 +419,11 @@ testCase("code blocks pair brackets and quotes while backticks stay literal", ()
   );
 });
 
-testCase("embedded code blocks use the shared caret layer", () => {
-  assertValue(!cm.includes("drawSelection()"), "code blocks still enable the CodeMirror caret layer");
+testCase("embedded code blocks use full-line selection with the shared caret layer", () => {
+  assertValue(
+    cm.includes("drawSelection()"),
+    "code blocks lost CodeMirror's full-line selection layer",
+  );
   assertValue(cm.includes("sharedCodeMirrorCaret()"), "code blocks do not mount the shared caret layer");
   assertValue(
     sharedCaret.includes("acquireCaretOverlay()") &&
@@ -476,6 +494,20 @@ testCase("the language picker follows real layout coordinates at the code-block 
     block.includes('document.addEventListener("scroll"') &&
       block.includes("languageLayoutObserver"),
     "the language picker is not realigned after scroll and resize",
+  );
+});
+
+testCase("Mermaid failures show the full parser error below the native bomb", () => {
+  assertValue(
+    diagrams.includes('detail.className = "nota-diagram-error-detail"') &&
+      diagrams.includes("detail.textContent = `ERROR: ${result2.clearMessage}`"),
+    "the native bomb diagram still hides the specific Mermaid error in a tooltip",
+  );
+  assertValue(
+    diagramCss.includes(".nota-diagram-error-detail") &&
+      diagramCss.includes("color: var(--danger);") &&
+      diagramCss.includes("white-space: pre-wrap;"),
+    "the Mermaid error detail is not visible in the document danger color",
   );
 });
 

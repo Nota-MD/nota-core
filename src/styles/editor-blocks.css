@@ -117,6 +117,24 @@
   line-height: inherit;
 }
 
+.editor-mount .ProseMirror .nota-source-surface > .cm-editor,
+.editor-mount .ProseMirror .nota-source-surface > .cm-editor > .cm-scroller,
+.editor-mount .ProseMirror .nota-source-surface > .cm-editor > .cm-scroller > .cm-content {
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+.editor-mount .ProseMirror .nota-source-surface .cm-editor:not(.cm-focused) .cm-content::selection,
+.editor-mount .ProseMirror .nota-source-surface .cm-editor:not(.cm-focused) .cm-content *::selection,
+.editor-mount .ProseMirror .nota-source-surface .cm-editor:not(.cm-focused) .cm-line::selection,
+.editor-mount .ProseMirror .nota-source-surface .cm-editor:not(.cm-focused) .cm-line *::selection {
+  background-color: color-mix(in srgb, var(--fg) 16%, transparent) !important;
+  color: inherit !important;
+}
+
 .editor-mount .ProseMirror .nota-source-surface .cm-content {
   font-synthesis: weight style !important;
 }
@@ -147,7 +165,7 @@
 
 .editor-mount .ProseMirror .nota-source-surface .cm-gutters {
   border: 0;
-  background: transparent;
+  background: transparent !important;
   color: var(--code-block-line-number, var(--fg-faint));
   opacity: var(--code-block-line-number-opacity, 0.82);
   font-family: var(--font-mono), var(--font-cjk-ui);

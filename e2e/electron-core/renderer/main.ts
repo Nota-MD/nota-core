@@ -120,7 +120,7 @@ async function run(): Promise<ElectronProbeResult> {
       initialStrong === "detached" &&
       strongText === "core" &&
       tauriGlobals.length === 0 &&
-      NOTA_CORE_VERSION === "0.22.3-unstable",
+      NOTA_CORE_VERSION === "0.23.0-unstable",
     coreVersion: NOTA_CORE_VERSION,
     markdown,
     selected,

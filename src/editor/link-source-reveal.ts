@@ -28,6 +28,7 @@ import {
   type EditorView,
 } from "prosemirror-view";
 import { explicitLinkCompletedKey } from "./url-link";
+import { renderedInlineLinkColor } from "./link-edit";
 
 const linkSourceName = "notaLinkSource";
 let graphemeSegmenter: Intl.Segmenter | null | undefined;
@@ -127,7 +128,7 @@ function renderedLinkColor(view: EditorView, run: LinkRun): string {
   const node = view.nodeDOM(run.from);
   const element = node instanceof Element ? node : node?.parentElement ?? null;
   const anchor = element?.closest<HTMLAnchorElement>("a[href]");
-  if (anchor) return getComputedStyle(anchor).color;
+  if (anchor) return renderedInlineLinkColor(view, anchor);
 
   // A newly completed link can be converted before its anchor reaches the DOM.
   // Probe the same document scope so theme rules still determine the color.
@@ -137,7 +138,7 @@ function renderedLinkColor(view: EditorView, run: LinkRun): string {
   probe.setAttribute("aria-hidden", "true");
   probe.style.cssText = "position:absolute;visibility:hidden;pointer-events:none";
   view.dom.appendChild(probe);
-  const color = getComputedStyle(probe).color;
+  const color = renderedInlineLinkColor(view, probe);
   probe.remove();
   return color;
 }
@@ -221,6 +222,7 @@ function revealRun(
   syntaxType: NodeType,
   caretAtSourceEnd = false,
   color = "",
+  insideAtStart = false,
 ): number {
   const { schema } = tr.doc.type;
   const href = String(run.link.attrs.href ?? "");
@@ -233,7 +235,9 @@ function revealRun(
   tr.replaceWith(run.from, run.to, node);
   const at =
     caret <= run.from
-      ? run.from
+      ? insideAtStart
+        ? run.from + 1
+        : run.from
       : caretAtSourceEnd && caret >= run.to
         ? run.from + node.nodeSize - 1
         : caret >= run.to
@@ -313,6 +317,7 @@ function settleLinks(
   collapseAll = false,
   allowEndReveal = false,
   colorForRun?: (run: LinkRun) => string,
+  insideAtStart = false,
 ): SettleResult | null {
   const positions = linkSourceRevealKey.getState(state)?.positions ?? [];
   const tr = state.tr;
@@ -324,12 +329,13 @@ function settleLinks(
     const end = position + node.nodeSize;
     if (
       !collapseAll &&
-      linkSourceContainsSelection(
-        position,
-        node.nodeSize,
-        state.selection.from,
-        state.selection.to,
-      )
+      ((state.selection.empty && state.selection.from === position) ||
+        linkSourceContainsSelection(
+          position,
+          node.nodeSize,
+          state.selection.from,
+          state.selection.to,
+        ))
     ) {
       touching = true;
       continue;
@@ -351,6 +357,7 @@ function settleLinks(
         syntaxType,
         allowEndReveal,
         colorForRun?.(run) ?? "",
+        insideAtStart,
       );
     }
   }
@@ -440,14 +447,19 @@ export const linkSourceReveal = $prose((ctx) => {
   ): boolean => {
     if (!text || !editorView.state.selection.empty) return false;
     const resolved = editorView.state.doc.resolve(position);
-    const source = resolved.nodeBefore;
+    const atSourceContentEnd =
+      resolved.parent.type === syntaxType &&
+      resolved.parentOffset === resolved.parent.content.size;
+    const source = atSourceContentEnd ? resolved.parent : resolved.nodeBefore;
     if (source?.type !== syntaxType) return false;
-    const sourceStart = position - source.nodeSize;
+    const sourceStart = atSourceContentEnd
+      ? resolved.before(resolved.depth)
+      : position - source.nodeSize;
     const collapsed = collapseSource(editorView.state.schema, source);
     const linkType = editorView.state.schema.marks.link;
     const transaction = editorView.state.tr.replaceWith(
       sourceStart,
-      position,
+      sourceStart + source.nodeSize,
       collapsed,
     );
     const afterLink = sourceStart + collapsed.size;
@@ -546,13 +558,22 @@ export const linkSourceReveal = $prose((ctx) => {
         oldLink.to === oldState.selection.from &&
         state.selection.empty &&
         state.selection.from === oldLink.to - 1;
+      const arrivingAtLinkTail =
+        oldState.selection.empty &&
+        state.selection.empty &&
+        state.selection.from < oldState.selection.from &&
+        linkRunAt(state.doc, state.selection.from)?.to === state.selection.from;
       const result = settleLinks(
         state,
         syntaxType,
         view.hasFocus(),
-        browserSteppedIntoLink ? oldLink.to : undefined,
+        browserSteppedIntoLink
+          ? oldLink.to
+          : arrivingAtLinkTail
+            ? state.selection.from
+            : undefined,
         false,
-        browserSteppedIntoLink,
+        browserSteppedIntoLink || arrivingAtLinkTail,
         (run) => renderedLinkColor(activeView, run),
       );
       if (result !== null && result.revealedCaret !== null && view) {
@@ -707,6 +728,7 @@ export const linkSourceReveal = $prose((ctx) => {
             false,
             true,
             (run) => renderedLinkColor(editorView, run),
+            clicked <= run.from,
           );
           if (!result) return true;
           editorView.dispatch(result.tr);
@@ -864,6 +886,16 @@ export const linkSourceReveal = $prose((ctx) => {
         if (event.key === "ArrowLeft" && from === start + 1) {
           event.preventDefault();
           return collapseAt(false);
+        }
+        if (event.key === "ArrowLeft" && from === start + 2) {
+          event.preventDefault();
+          editorView.dispatch(
+            editorView.state.tr.setSelection(
+              TextSelection.create(editorView.state.doc, start),
+            ),
+          );
+          editorView.focus();
+          return true;
         }
         if (event.key === "ArrowRight" && from === start) {
           event.preventDefault();

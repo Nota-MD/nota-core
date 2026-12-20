@@ -22,7 +22,7 @@ import {
 } from "prosemirror-view";
 import type { EditorView } from "prosemirror-view";
 
-import { linkRange } from "./link-edit";
+import { linkRange, renderedInlineLinkColor } from "./link-edit";
 import { parseExplicitLinkMarkdown } from "./url-link";
 import {
   fitInlineSourceWidth,
@@ -274,7 +274,7 @@ function renderedLinkColor(view: EditorView, link: keyboardLinkSource): string {
   const element =
     node instanceof Element ? node : node?.parentElement ?? null;
   const anchor = element?.closest<HTMLAnchorElement>("a[href]");
-  return anchor ? getComputedStyle(anchor).color : "";
+  return renderedInlineLinkColor(view, anchor ?? null);
 }
 
 export function keyboardExperience(enabled = true) {

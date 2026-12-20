@@ -236,6 +236,28 @@
   color: var(--danger);
 }
 
+.editor-mount .ProseMirror .nota-diagram-preview[data-state="error"] .error-icon {
+  fill: var(--danger);
+}
+
+.editor-mount .ProseMirror .nota-diagram-preview[data-state="error"] .error-text {
+  fill: var(--danger);
+  stroke: var(--danger);
+}
+
+.editor-mount .ProseMirror .nota-diagram-preview[data-state="error"] .nota-diagram-error-detail {
+  box-sizing: border-box;
+  width: 100%;
+  margin: 12px 0 0;
+  color: var(--danger);
+  font-family: var(--font-mono), var(--font-cjk-ui);
+  font-size: 0.82em;
+  line-height: 1.55;
+  text-align: left;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .editor-mount .ProseMirror .nota-diagram-empty {
   padding: 4px 2px;
   color: var(--fg-faint);

@@ -321,18 +321,34 @@ function createFullDiagramView(
         const viewBoxHeight = image.viewBox.baseVal.height;
         const attributeWidth = Number.parseFloat(image.getAttribute("width") ?? "");
         const attributeHeight = Number.parseFloat(image.getAttribute("height") ?? "");
-        const naturalWidth =
+        const intrinsicWidth =
           viewBoxWidth > 0
             ? viewBoxWidth
             : Number.isFinite(attributeWidth) && attributeWidth > 0
               ? attributeWidth
               : availableWidth;
-        const naturalHeight =
+        const intrinsicHeight =
           viewBoxHeight > 0
             ? viewBoxHeight
             : Number.isFinite(attributeHeight) && attributeHeight > 0
               ? attributeHeight
               : availableHeight;
+        const cappedWidth = (() => {
+          const saved = Number(image.dataset.notaMaxWidth ?? "");
+          if (Number.isFinite(saved) && saved > 0) {
+            return Math.min(intrinsicWidth, saved);
+          }
+          const maxWidth = /(?:^|;)\s*max-width\s*:\s*(\d+(?:\.\d+)?)px/i.exec(
+            image.getAttribute("style") ?? "",
+          )?.[1];
+          if (!maxWidth) return intrinsicWidth;
+          const parsed = Number(maxWidth);
+          image.dataset.notaMaxWidth = String(parsed);
+          return Math.min(intrinsicWidth, parsed);
+        })();
+        const naturalWidth = cappedWidth;
+        const naturalHeight =
+          intrinsicWidth > 0 ? (intrinsicHeight * cappedWidth) / intrinsicWidth : intrinsicHeight;
         const fitted = fitDiagramSize(
           naturalWidth,
           naturalHeight,
@@ -443,6 +459,10 @@ function createFullDiagramView(
             if (image) {
               diagramImage = image;
               fitDiagramToPreview();
+              const detail = document.createElement("div");
+              detail.className = "nota-diagram-error-detail";
+              detail.textContent = `ERROR: ${result2.clearMessage}`;
+              preview.append(detail);
               return;
             }
           }
