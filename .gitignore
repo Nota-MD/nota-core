@@ -1,0 +1,8 @@
+node_modules/
+dist/
+e2e/electron-core/node_modules/
+e2e/electron-core/renderer/dist/
+e2e/electron-core/release/
+*.tgz
+*.log
+.DS_Store

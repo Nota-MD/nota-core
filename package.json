@@ -1,0 +1,82 @@
+{
+  "name": "@nota-md/core",
+  "version": "0.22.2-unstable",
+  "description": "The host-neutral Markdown editor engine used by Nota.",
+  "license": "BSD-2-Clause",
+  "type": "module",
+  "homepage": "https://nota-md.github.io/",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nota-md/nota-core.git"
+  },
+  "bugs": {
+    "url": "https://github.com/nota-md/nota-core/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "src",
+    "README.md",
+    "LICENSE",
+    "THIRD-PARTY.md"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/types/editor/core-entry.d.ts",
+      "import": "./dist/editor/core-entry.js"
+    },
+    "./editor/*": {
+      "types": "./dist/types/editor/*.d.ts",
+      "import": "./dist/editor/*.js"
+    },
+    "./inline-style": {
+      "types": "./dist/types/styles/inline-style.d.ts",
+      "import": "./dist/styles/inline-style.js"
+    },
+    "./styles.css": "./dist/nota-core.css",
+    "./base.css": "./dist/base.css",
+    "./editor.css": "./dist/editor.css",
+    "./package.json": "./package.json"
+  },
+  "sideEffects": [
+    "src/styles/**/*.css",
+    "dist/*.css"
+  ],
+  "scripts": {
+    "build": "vite build && tsc -p tsconfig.json && node tools/build-css.mjs",
+    "typecheck": "tsc -p tsconfig.json --pretty false",
+    "test": "bash tools/test-frontend.sh",
+    "test:electron": "bash tools/test-electron-core.sh",
+    "pack:check": "npm pack --dry-run"
+  },
+  "dependencies": {
+    "@codemirror/autocomplete": "^6.20.4",
+    "@codemirror/commands": "6.11.2",
+    "@codemirror/lang-markdown": "6.5.3",
+    "@codemirror/lang-yaml": "6.1.4",
+    "@codemirror/language": "6.13.1",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "6.44.3",
+    "@lezer/highlight": "1.2.5",
+    "@mathjax/src": "^4.1.3",
+    "@milkdown/kit": "7.26.0",
+    "@milkdown/plugin-prism": "7.26.0",
+    "@milkdown/prose": "7.26.0",
+    "@replit/codemirror-vim": "^6.4.0",
+    "dompurify": "3.5.1",
+    "mdast-util-from-markdown": "^2.1.0",
+    "mdast-util-math": "^3.0.0",
+    "mermaid": "13.0.0",
+    "prosemirror-view": "1.44.4",
+    "refractor": "^5.0.0",
+    "remark-math": "^6.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "esbuild": "0.28.2",
+    "typescript": "7.1.2",
+    "vite": "8.4.4"
+  }
+}
