@@ -66,7 +66,10 @@ import { taskList } from "./task-list";
 
 import { tableInputRule, tableInput } from "./table-input";
 import { gfmTable } from "./gfm-table";
-import { blockContainerKeypress } from "./block-keys";
+import {
+  blockContainerKeypress,
+  hardLineBreakKeymap,
+} from "./block-keys";
 
 import {
   commitPendingHeadingOnEnter,
@@ -384,6 +387,7 @@ export async function installConfigureActualExample(
     .use($prose(() => coverWritePlugin()))
 
     .use(readOnly ? [] : [blockContainerKeypress])
+    .use(readOnly ? [] : [hardLineBreakKeymap])
     .use(
       readOnly || !parameter.vimInput
         ? []

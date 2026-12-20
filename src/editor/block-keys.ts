@@ -14,13 +14,14 @@ import {
   Plugin,
   PluginKey,
   TextSelection,
+  type Command,
   type EditorState,
   type Transaction,
 } from "@milkdown/kit/prose/state";
 import { lift, liftEmptyBlock } from "@milkdown/kit/prose/commands";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { deleteTable, findTable } from "@milkdown/kit/prose/tables";
-import { $prose } from "@milkdown/kit/utils";
+import { $prose, $shortcut } from "@milkdown/kit/utils";
 import { debugEvent } from "./core-host";
 import { VIM_ALLOW_STRUCTURE_META } from "./plugin-vim-ops";
 
@@ -256,3 +257,31 @@ export const blockContainerKeypress = $prose(
       },
     }),
 );
+
+export const insertHardLineBreak: Command = (state, dispatch) => {
+  if (!(state.selection instanceof TextSelection)) return false;
+  const hardbreak = state.schema.nodes.hardbreak;
+  if (!hardbreak) return false;
+  const { $from } = state.selection;
+  for (let depth = $from.depth; depth > 0; depth -= 1) {
+    const name = $from.node(depth).type.name;
+    if (name === "table" || name === "code_block") return false;
+  }
+  if (dispatch) {
+    dispatch(
+      state.tr
+        .setMeta("hardbreak", true)
+        .replaceSelectionWith(hardbreak.create(), false)
+        .scrollIntoView(),
+    );
+  }
+  return true;
+};
+
+export const hardLineBreakKeymap = $shortcut(() => ({
+  "Shift-Enter": {
+    key: "Shift-Enter",
+    onRun: () => insertHardLineBreak,
+    priority: 130,
+  },
+}));

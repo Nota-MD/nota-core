@@ -17,6 +17,7 @@ import {
   atEmptyTableCellOpenHead,
   deleteEmptyTable,
   exitEmptyListItem,
+  insertHardLineBreak,
   quoteFromTypedPrefix,
 } from "../src/editor/block-keys";
 import { VIM_ALLOW_STRUCTURE_META } from "../src/editor/plugin-vim-ops";
@@ -50,6 +51,7 @@ const schema = new Schema({
   nodes: {
     doc: { content: "block+" },
     paragraph: { group: "block", content: "inline*" },
+    hardbreak: { inline: true, group: "inline", selectable: false },
     blockquote: { group: "block", content: "block+", defining: true },
     text: { group: "inline" },
     table: { ...tableSpec.table, content: "table_header_row table_row+" },
@@ -269,6 +271,25 @@ testCase("有文字的表格不被退格整表删除", () => {
   );
   const state = stateAt(doc, 3);
   assertValue(!atEmptyTableCellOpenHead(state), "有文字时不应命中");
+});
+
+testCase("Shift+Enter always inserts a hard line break after another line break", () => {
+  let state = stateAt(document(paragraph("first")), 6);
+  for (let index = 0; index < 2; index += 1) {
+    const accepted = insertHardLineBreak(state, (tr) => {
+      state = state.apply(tr);
+    });
+    assertValue(accepted, "the hard-line-break command should accept Shift+Enter");
+  }
+  const block = state.doc.firstChild;
+  assertValue(state.doc.childCount === 1, "Shift+Enter split the paragraph");
+  assertValue(block?.type.name === "paragraph", "the paragraph node was replaced");
+  assertValue(
+    block.childCount === 3 &&
+      block.child(1).type.name === "hardbreak" &&
+      block.child(2).type.name === "hardbreak",
+    "consecutive Shift+Enter presses did not stay inside one paragraph",
+  );
 });
 
 if (fail > 0) {
