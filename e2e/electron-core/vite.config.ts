@@ -11,14 +11,14 @@ export default defineConfig({
       {
         find: /^@nota-md\/core$/,
         replacement: resolve(
-          fileURLToPath(new URL("../../..", import.meta.url)),
+          fileURLToPath(new URL("../..", import.meta.url)),
           "dist/editor/core-entry.js",
         ),
       },
       {
         find: /^@nota-md\/core\/styles\.css$/,
         replacement: resolve(
-          fileURLToPath(new URL("../../..", import.meta.url)),
+          fileURLToPath(new URL("../..", import.meta.url)),
           "dist/nota-core.css",
         ),
       },

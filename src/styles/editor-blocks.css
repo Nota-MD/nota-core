@@ -135,6 +135,13 @@
   color: inherit !important;
 }
 
+/* While a selection exists, the active-line wash composites under the
+   translucent CodeMirror selection background and makes the selected line look
+   lighter than the rest of the selection. Suppress it only during selection. */
+.editor-mount .ProseMirror .nota-source-surface .cm-editor.nota-cm-selecting .cm-line.cm-activeLine {
+  background-color: transparent !important;
+}
+
 .editor-mount .ProseMirror .nota-source-surface .cm-content {
   font-synthesis: weight style !important;
 }

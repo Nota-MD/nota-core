@@ -115,6 +115,7 @@
 import { nodesCtx } from "@milkdown/kit/core";
 import { paragraphSchema } from "@milkdown/kit/preset/commonmark";
 import { $nodeSchema } from "@milkdown/kit/utils";
+import { TRANSIENT_PARAGRAPH_ATTR } from "./transient-paragraph";
 
 
 
@@ -129,6 +130,10 @@ export const paragraphWithoutBlankLine = paragraphSchema.extendSchema(
     const original = aboveValueVersion(ctx);
     return {
       ...original,
+      attrs: {
+        ...(original.attrs ?? {}),
+        [TRANSIENT_PARAGRAPH_ATTR]: { default: false },
+      },
       toMarkdown: {
         ...original.toMarkdown,
         runner: (state, node) => {

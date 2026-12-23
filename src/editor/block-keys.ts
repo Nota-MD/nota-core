@@ -18,7 +18,6 @@ import {
   type EditorState,
   type Transaction,
 } from "@milkdown/kit/prose/state";
-import { lift, liftEmptyBlock } from "@milkdown/kit/prose/commands";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import { deleteTable, findTable } from "@milkdown/kit/prose/tables";
 import { $prose, $shortcut } from "@milkdown/kit/utils";
@@ -34,14 +33,27 @@ export function isInsideBlockquoteBoundary(state: EditorState): boolean {
     $from.parent.content.size === 0 &&
     $from.parentOffset === 0;
   if (!emptyLine && $from.parentOffset !== 0) return false;
-  let insideBlockquote = false;
-  for (let layer = 1; layer <= $from.depth; layer += 1) {
-    if ($from.node(layer).type.name !== "blockquote") continue;
-    insideBlockquote = true;
+  const quoteDepth = nearestBlockquoteDepth($from);
+  if (quoteDepth === null) return false;
+  if (!emptyLine && $from.index(quoteDepth) !== 0) return false;
+  return true;
+}
 
-    if (!emptyLine && $from.index(layer - 1) !== 0) return false;
+function nearestBlockquoteDepth(
+  position: EditorState["selection"]["$from"],
+): number | null {
+  for (let layer = position.depth - 1; layer >= 1; layer -= 1) {
+    const name = position.node(layer).type.name;
+    if (name === "blockquote") return layer;
+    if (
+      name === "list_item" ||
+      name === "table_cell" ||
+      name === "table_header"
+    ) {
+      return null;
+    }
   }
-  return insideBlockquote;
+  return null;
 }
 
 
@@ -72,84 +84,64 @@ export function exitEmptyBlockquoteAtStart(
   if (!isInsideBlockquoteBoundary(state)) return false;
   if (!dispatch) return true;
 
-  const { $from } = state.selection;
-  const quoteDepth = $from.depth - 1;
-  if (
-    $from.parent.content.size === 0 &&
-    quoteDepth > 0 &&
-    $from.node(quoteDepth).type.name === "blockquote"
-  ) {
-    const quote = $from.node(quoteDepth);
-    const paragraph = state.schema.nodes.paragraph?.createAndFill();
-    if (paragraph) {
-      const paragraphStart = $from.before($from.depth);
-      const quoteStart = $from.before(quoteDepth);
-      const firstLine = quote.firstChild?.textContent.trim() ?? "";
-      const markerOnlyAlert =
-        quote.childCount === 2 &&
-        /^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$/.test(firstLine) &&
-        $from.index(quoteDepth) === 1 &&
-        $from.parent.content.size === 0;
-      if (markerOnlyAlert) {
-        const tr = state.tr.replaceWith(
-          quoteStart,
-          quoteStart + quote.nodeSize,
-          paragraph,
-        );
-        tr.setSelection(TextSelection.create(tr.doc, quoteStart + 1));
-        tr.scrollIntoView();
-        tr.setMeta(VIM_ALLOW_STRUCTURE_META, true);
-        dispatch(tr);
-        return true;
-      }
-      if (quote.childCount === 1) {
-        const tr = state.tr
-          .replaceWith(quoteStart, quoteStart + quote.nodeSize, paragraph);
-        tr.setSelection(TextSelection.create(tr.doc, quoteStart + 1));
-        tr.scrollIntoView();
-        tr.setMeta(VIM_ALLOW_STRUCTURE_META, true);
-        dispatch(tr);
-        return true;
-      }
-      const tr = state.tr.delete(paragraphStart, paragraphStart + $from.parent.nodeSize);
-      const quoteEnd = tr.mapping.map(quoteStart + quote.nodeSize, 1);
-      tr.insert(quoteEnd, paragraph);
-      tr.setSelection(TextSelection.create(tr.doc, quoteEnd + 1));
-      tr.setMeta(VIM_ALLOW_STRUCTURE_META, true);
-      dispatch(tr.scrollIntoView());
-      return true;
-    }
-  }
-
   let current = state;
   let changed = false;
-  const emptyLine = state.selection.$from.parent.content.size === 0;
   for (let attempt = 0; attempt < 32; attempt += 1) {
-    let liftOutput: Transaction | null = null;
-    const liftOne = emptyLine ? liftEmptyBlock : lift;
-    const lifted = liftOne(current, (tr) => (liftOutput = tr));
-    debugEvent("editor", "blockquote lift probe", {
-      lifted,
-      has_transaction: liftOutput !== null,
-    });
-    if (!lifted) break;
-    if (!liftOutput) break;
-    const output = liftOutput as Transaction;
+    if (!isInsideBlockquoteBoundary(current)) break;
+    const output = exitOneBlockquote(current);
+    if (!output) break;
     output.setMeta(VIM_ALLOW_STRUCTURE_META, true);
     dispatch(output);
     changed = true;
     current = current.apply(output);
-    const $from = current.selection.$from;
-    let stillInsideBlockquote = false;
-    for (let layer = 1; layer <= $from.depth; layer += 1) {
-      if ($from.node(layer).type.name === "blockquote") {
-        stillInsideBlockquote = true;
-        break;
-      }
-    }
-    if (!stillInsideBlockquote) break;
   }
   return changed;
+}
+
+function exitOneBlockquote(state: EditorState): Transaction | null {
+  const { $from } = state.selection;
+  const quoteDepth = nearestBlockquoteDepth($from);
+  if (quoteDepth === null) return null;
+  const quote = $from.node(quoteDepth);
+  const quoteStart = $from.before(quoteDepth);
+  const quoteEnd = quoteStart + quote.nodeSize;
+  const childIndex = $from.index(quoteDepth);
+  const child = $from.parent;
+  const childStart = $from.before($from.depth);
+  const paragraph = state.schema.nodes.paragraph;
+  const firstLine = quote.firstChild?.textContent.trim() ?? "";
+  const markerOnlyAlert =
+    child.content.size === 0 &&
+    quote.childCount === 2 &&
+    /^\[!(?:NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]$/.test(firstLine) &&
+    childIndex === 1;
+
+  if (markerOnlyAlert && paragraph) {
+    const tr = state.tr.replaceWith(quoteStart, quoteEnd, paragraph.create());
+    tr.setSelection(TextSelection.create(tr.doc, quoteStart + 1));
+    return tr.scrollIntoView();
+  }
+
+  if (quote.childCount === 1) {
+    const tr = state.tr.replaceWith(quoteStart, quoteEnd, quote.content);
+    tr.setSelection(TextSelection.near(tr.doc.resolve(quoteStart + 1), 1));
+    return tr.scrollIntoView();
+  }
+
+  if (child.content.size === 0) {
+    const tr = state.tr.delete(childStart, childStart + child.nodeSize);
+    const quoteEndAfter = tr.mapping.map(quoteEnd, 1);
+    tr.insert(quoteEndAfter, child);
+    tr.setSelection(TextSelection.create(tr.doc, quoteEndAfter + 1));
+    return tr.scrollIntoView();
+  }
+
+  if (childIndex !== 0) return null;
+  const tr = state.tr.delete(childStart, childStart + child.nodeSize);
+  const quoteStartAfter = tr.mapping.map(quoteStart, -1);
+  tr.insert(quoteStartAfter, child);
+  tr.setSelection(TextSelection.create(tr.doc, quoteStartAfter + 1));
+  return tr.scrollIntoView();
 }
 
 /** Turn an empty paragraph containing only `>` into a blockquote. */
@@ -271,7 +263,7 @@ export const insertHardLineBreak: Command = (state, dispatch) => {
     dispatch(
       state.tr
         .setMeta("hardbreak", true)
-        .replaceSelectionWith(hardbreak.create(), false)
+        .replaceSelectionWith(hardbreak.create({ isInline: true }), false)
         .scrollIntoView(),
     );
   }

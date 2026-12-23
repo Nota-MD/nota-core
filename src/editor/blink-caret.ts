@@ -116,10 +116,6 @@ function hideCursor(cursor: CaretOverlayHandle): void {
   cursor.hide();
 }
 
-function hideCursorNow(cursor: CaretOverlayHandle): void {
-  cursor.hideNow();
-}
-
 function markerTextRect(
   view: EditorView,
   boundary: InlineSyntaxBoundary,
@@ -234,10 +230,11 @@ function arrangeCursor(
       const measured = composition.measure(view.dom.ownerDocument.getSelection());
       if (measured) {
         arrangeMeasurement(cursor, view, measured, false);
-      } else {
-        hideCursorNow(cursor);
+        return;
       }
-      return;
+      // Candidate-window IMEs do not put preedit text in the DOM. Fall
+      // through to the authoritative ProseMirror highlight so the caret
+      // remains visible at the committed insertion point.
     }
 
     if (!shouldShowBodyCaret(view.state)) {

@@ -53,6 +53,7 @@ import { isMathCodeLanguage } from "@/editor/math-code";
 import { cachedMathJaxCss } from "@/editor/mathjax-runtime";
 import { isTableOfContentsMarker, anchor } from "@/editor/toc";
 import { applyGithubDocsToExport } from "@/editor/github-docs";
+import { applyKnuthPlassExport } from "@/editor/knuth-plass/export";
 import { coreTranslate as t } from "./core-host";
 import { coreScopeThemeCss } from "./core-host";
 
@@ -66,6 +67,7 @@ export interface exportPageMargins {
 export interface exportPageLayout {
   margins?: exportPageMargins;
   scale?: number;
+  contentWidth?: number;
 }
 
 export interface exportOptions {
@@ -318,14 +320,19 @@ async function removeBody(
   markdown: string,
   includeHtmlPreviews = false,
   themeCss?: string,
+  contentWidth = 680,
 ): Promise<string> {
   const root = document.createElement("div");
+  root.className = "typora-export nota-export-measure";
   root.setAttribute(
     "style",
     "position:fixed;left:-99999px;top:0;width:800px;visibility:hidden;pointer-events:none",
   );
   const mathFont = declaredThemeMathFont(themeCss);
-  if (mathFont) root.style.setProperty("--font-math", mathFont);
+  if (mathFont) {
+    root.style.setProperty("--font-math", mathFont);
+    root.dataset.notaMathFont = mathFont;
+  }
 
 
 
@@ -337,6 +344,12 @@ async function removeBody(
 
   root.setAttribute("data-ui-mode", "light");
   document.body.appendChild(root);
+  let themeStyle: HTMLStyleElement | null = null;
+  if (themeCss) {
+    themeStyle = document.createElement("style");
+    themeStyle.textContent = coreScopeThemeCss(themeCss, "export");
+    document.head.appendChild(themeStyle);
+  }
 
   let fragment = "";
   try {
@@ -353,6 +366,7 @@ async function removeBody(
       applyGithubDocsToExport(pm);
       makeTaskListsSemantic(pm);
       pinExportedImageSizes(pm);
+      applyKnuthPlassExport(pm, contentWidth);
 
 
 
@@ -530,6 +544,9 @@ async function removeBody(
     "nota-live-toc-item",
     "nota-live-toc-slot",
     "nota-smart-hide",
+    "nota-kp-export",
+    "nota-kp-break",
+    "nota-kp-hyphen",
     "task-list-item",
     "task-list-item-checked",
         ...(includeHtmlPreviews ? ["nota-code-preview", "nota-code-preview-frame"] : []),
@@ -560,8 +577,7 @@ async function removeBody(
     }
     handle.destroy();
   } finally {
-
-
+    themeStyle?.remove();
     root.remove();
   }
   return fragment;
@@ -719,10 +735,18 @@ function convertMeaningText(s: string): string {
 
 
 export async function exportHtml(markdown: string, opts: exportOptions): Promise<string> {
+  const scale = boundedNumber(opts.pageLayout?.scale, 0.5, 3, 1);
+  const configuredWidth = boundedNumber(
+    opts.pageLayout?.contentWidth,
+    320,
+    1200,
+    680,
+  );
   const body = await removeBody(
     markdown,
     opts.includeHtmlPreviews === true,
     opts.themeCss,
+    configuredWidth / scale,
   );
 
   const styleBlocks: string[] = [];

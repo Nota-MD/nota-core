@@ -71,9 +71,9 @@ testCase("空查询不给候选，避免刚敲 ``` 就弹整张表", () => {
   equal(encloseBarLanguageCandidate("", ["math", "matlab"], (name) => [name]).length, 0, "空查询");
 });
 
-testCase("候选显示时 Enter / Tab / Space 提交，方向键选择，Escape 关闭", () => {
+testCase("候选显示时 Enter / Space 提交，Tab 插入真 Tab，方向键选择，Escape 关闭", () => {
   equal(encloseBarLanguageKeypress("Enter", false, 13), "commit", "Enter");
-  equal(encloseBarLanguageKeypress("Tab", false, 9), "commit", "Tab");
+  equal(encloseBarLanguageKeypress("Tab", false, 9), "tab", "Tab");
   equal(encloseBarLanguageKeypress(" ", false, 32), "commit", "Space");
   equal(encloseBarLanguageKeypress("ArrowDown", false, 40), "next", "向下");
   equal(encloseBarLanguageKeypress("ArrowUp", false, 38), "previous", "向上");

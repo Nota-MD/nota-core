@@ -25,7 +25,7 @@ interface CachedPlan {
 }
 
 const paragraphStyle =
-  'white-space:pre;overflow-wrap:normal;word-break:normal;text-align:left;text-align-last:left;hyphens:none;text-wrap:nowrap;word-spacing:normal;font-kerning:none;font-variant-ligatures:none;font-feature-settings:"liga" 0,"clig" 0;';
+  'white-space:pre;overflow-wrap:normal;word-break:normal;text-align:left;text-align-last:left;hyphens:none;text-wrap:nowrap;word-spacing:normal;font-kerning:normal;font-variant-ligatures:common-ligatures contextual;font-feature-settings:"liga" 1,"clig" 1;';
 
 function isKpSpec(spec: unknown): boolean {
   return typeof spec === "object" && spec !== null &&
@@ -394,6 +394,25 @@ class KpController {
             item.afterBox,
             (boxMargins.get(item.afterBox) ?? 0) + adjustment,
           );
+        } else if (item.kind === "box" && item.compress) {
+          appendStyle(
+            itemIndex,
+            `margin-${item.compress}:${adjustment.toFixed(3)}px;`,
+          );
+        }
+      }
+
+      if (line.end > line.start) {
+        const hangingIndex = line.end - 1;
+        const hanging = plan.items[hangingIndex];
+        if (
+          hanging?.kind === "box" &&
+          (hanging.hangRight ?? 0) > 0.001
+        ) {
+          appendStyle(
+            hangingIndex,
+            `margin-right:-${hanging.hangRight!.toFixed(3)}px;`,
+          );
         }
       }
 
@@ -414,6 +433,9 @@ class KpController {
               const span = document.createElement("span");
               span.className = "nota-kp-break";
               span.setAttribute("aria-hidden", "true");
+              if (breakItem.kind === "discretionary") {
+                span.append(document.createTextNode("-"));
+              }
               span.append(document.createElement("br"));
               return span;
             },

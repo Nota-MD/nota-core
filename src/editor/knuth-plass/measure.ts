@@ -54,6 +54,21 @@ function fontFor(style: CSSStyleDeclaration): string {
   return `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
 }
 
+export function measureKpText(
+  text: string,
+  font: string | undefined,
+  letterSpacing: number | undefined,
+): number | null {
+  if (!font) return null;
+  const canvas = context();
+  if (!canvas) return null;
+  canvas.font = font;
+  return (
+    canvas.measureText(text).width +
+    (letterSpacing ?? 0) * Array.from(text).length
+  );
+}
+
 function firstLineIndent(
   style: CSSStyleDeclaration,
   width: number,
@@ -86,8 +101,22 @@ export function measureParagraph(
 ): MeasuredParagraph | null {
   if (typeof window === "undefined" || typeof document === "undefined") return null;
   if (!eligibleTextblock(node)) return null;
+  return measureTextblock(dom, node.textContent);
+}
 
-  const text = node.textContent;
+export function measureParagraphElement(
+  dom: HTMLElement,
+  widthOverride?: number,
+): MeasuredParagraph | null {
+  if (typeof window === "undefined" || typeof document === "undefined") return null;
+  return measureTextblock(dom, dom.textContent ?? "", widthOverride);
+}
+
+function measureTextblock(
+  dom: HTMLElement,
+  text: string,
+  widthOverride?: number,
+): MeasuredParagraph | null {
   if (!text || text.length > 6_000) return null;
   if (/[\t\n\r]/u.test(text) || /^\s|\s$/u.test(text)) return null;
 
@@ -102,7 +131,11 @@ export function measureParagraph(
   const border =
     (Number.parseFloat(style.borderLeftWidth) || 0) +
     (Number.parseFloat(style.borderRightWidth) || 0);
-  const contentWidth = rect.width - padding - border;
+  const measuredWidth = rect.width - padding - border;
+  const contentWidth =
+    widthOverride !== undefined && Number.isFinite(widthOverride)
+      ? Math.max(0, widthOverride)
+      : measuredWidth;
   if (!Number.isFinite(contentWidth) || contentWidth < 40) return null;
 
   const canvas = context();
@@ -118,7 +151,8 @@ export function measureParagraph(
       const parent =
         current.parentElement instanceof HTMLElement ? current.parentElement : dom;
       const childStyle = getComputedStyle(parent);
-      canvas.font = fontFor(childStyle);
+      const font = fontFor(childStyle);
+      canvas.font = font;
       const letterSpacing =
         Number.parseFloat(childStyle.letterSpacing) || 0;
       const fontSize =
@@ -136,6 +170,8 @@ export function measureParagraph(
           to: from + grapheme.text.length,
           width,
           fontSize,
+          font,
+          letterSpacing,
           cjk: isCjkGrapheme(grapheme.text),
           whiteSpace: isBreakableSpace(grapheme.text),
           styleKey: childKey,

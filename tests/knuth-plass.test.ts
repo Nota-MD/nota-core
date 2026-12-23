@@ -1,6 +1,8 @@
 import { Schema } from "@milkdown/kit/prose/model";
 import { Decoration, DecorationSet } from "prosemirror-view";
+import { readFileSync } from "node:fs";
 
+import { hyphenationCuts } from "../src/editor/knuth-plass/hyphenate";
 import { canBreakBetween, isBreakableSpace, isCjkGrapheme } from "../src/editor/knuth-plass/rules";
 import { blockDecorations } from "../src/editor/knuth-plass/plugin";
 import {
@@ -120,6 +122,22 @@ testCase("buildKpItems groups Latin words, spaces and CJK characters", () => {
   equal(cjk[1].penalty, 0, "legal CJK breaks should use the neutral penalty");
 });
 
+testCase("Liang cuts become discretionary hyphen breakpoints", () => {
+  const cuts = hyphenationCuts("typesetting");
+  assert(cuts.includes(4) && cuts.includes(7), "en-US Liang cuts are missing");
+  const items = buildKpItems(units("typesetting"));
+  const discretionary = items.filter((item) => item.kind === "discretionary");
+  equal(discretionary.length, 2, "hyphenation opportunities");
+  const plan = solveKp(items, 75, 0, "ragged");
+  assert(plan, "hyphenated word should produce a plan");
+  equal(plan.lines.length, 2, "hyphenation should split the long word");
+  equal(
+    plan.items[plan.lines[0]!.breakItem]?.kind,
+    "discretionary",
+    "the line must break at a Liang discretionary",
+  );
+});
+
 testCase("forbidden and soft penalties control available breakpoints", () => {
   const blocked = buildKpItems(units("a ?"));
   const blockedGlue = blocked.find((item) => item.kind === "glue");
@@ -196,6 +214,57 @@ testCase("kinsoku punctuation remains with the preceding character", () => {
   assert(plan.lines.length >= 2, "the paragraph should wrap");
   const secondStart = plan.items[plan.lines[1]!.start];
   equal(secondStart?.from, 2, "the second line must not start with punctuation");
+});
+
+testCase("CJK punctuation can compress and hang into the margin", () => {
+  const closing = buildKpItems(units("\u4e2d\u3002a"));
+  const closingBox = closing.find(
+    (item) => item.kind === "box" && item.from === 1,
+  );
+  assert(closingBox?.kind === "box", "closing punctuation box is missing");
+  equal(closingBox.compress, "left", "closing punctuation compression side");
+  equal(closingBox.shrink, 2.5, "closing punctuation shrink width");
+  equal(closingBox.hangRight, 5, "closing punctuation hanging width");
+
+  const opening = buildKpItems(units("\uff08a"));
+  const openingBox = opening.find((item) => item.kind === "box");
+  assert(openingBox?.kind === "box", "opening punctuation box is missing");
+  equal(openingBox.compress, "right", "opening punctuation compression side");
+
+  const hanging = solveKp(buildKpItems(units("\u4e2d\u3002 \u4e2d\u6587")), 15, 0, "ragged");
+  assert(hanging, "hanging punctuation plan is missing");
+  equal(hanging.lines[0]?.naturalWidth, 15, "line-end punctuation was not hung");
+
+  const compressed = solveKp(
+    buildKpItems(units("\uff08\u4e2d\u6587 a b")),
+    28,
+    0,
+    "justify",
+  );
+  assert(compressed, "compressed punctuation plan is missing");
+  assert(
+    (compressed.lines[0]?.adjustments.get(0) ?? 0) < 0,
+    "punctuation box did not absorb line-end compression",
+  );
+});
+
+testCase("KP preserves kerning and intra-box ligatures", () => {
+  const plugin = readFileSync("src/editor/knuth-plass/plugin.ts", "utf8");
+  assert(plugin.includes("font-kerning:normal"), "kerning was disabled");
+  assert(
+    plugin.includes("font-variant-ligatures:common-ligatures contextual"),
+    "common ligatures were disabled",
+  );
+  assert(!plugin.includes("font-kerning:none"), "kerning still has the old override");
+});
+
+testCase("HTML export always re-runs KP at its configured measure", () => {
+  const source = readFileSync("src/editor/export.ts", "utf8");
+  assert(source.includes("applyKnuthPlassExport(pm, contentWidth)"), "export does not apply KP");
+  assert(
+    source.includes("configuredWidth / scale"),
+    "outside editing mode, export does not use the configured measure",
+  );
 });
 
 testCase("justification distributes slack and leaves the final line ragged", () => {

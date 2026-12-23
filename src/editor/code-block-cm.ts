@@ -370,6 +370,12 @@ const shareColorPlugin = ViewPlugin.fromClass(
   { decorations: (v) => v.decorations },
 );
 
+const selectingClass = "nota-cm-selecting";
+
+function hasNonEmptySelection(state: EditorState): boolean {
+  return state.selection.ranges.some((range) => !range.empty);
+}
+
 const transparentCaret = "rgba(0, 0, 0, 0)";
 
 
@@ -582,6 +588,8 @@ export type codeBlockEditorOptions = {
   leaveHeadCell?: () => void;
   /** Move the document caret after this block when Right/Down is pressed at the end. */
   leaveTailCell?: () => void;
+  /** Remove this block as a whole when Backspace is pressed in empty source. */
+  deleteBlock?: () => void;
   /** Vim input supplied by a loaded editor.input extension. */
   vimInput?: VimInputConfig | null;
   vimHooks?: VimInputHooks;
@@ -589,6 +597,10 @@ export type codeBlockEditorOptions = {
 
 export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlockEditor {
   let alreadyCancelDestroy = false;
+  let composingText = false;
+  let pendingCompositionChange = false;
+  let compositionTimer: number | null = null;
+  let lastConvertedText = option.initialStartText;
   const setEditingHost = (target: EditorView, editable: boolean) => {
     const value = editable ? "true" : "false";
     if (target.contentDOM.tabIndex !== 0) target.contentDOM.tabIndex = 0;
@@ -600,6 +612,23 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
     option.vimInput ?? null,
     option.vimHooks ?? {},
   );
+
+  const notifyTextChange = (target: EditorView, force = false): void => {
+    const text = target.state.doc.toString();
+    if (!force && text === lastConvertedText) return;
+    lastConvertedText = text;
+    option.textChangeConvert(text, target.state.selection.main.head);
+  };
+
+  const scheduleCompositionCommit = (target: EditorView): void => {
+    if (compositionTimer !== null) window.clearTimeout(compositionTimer);
+    compositionTimer = window.setTimeout(() => {
+      compositionTimer = null;
+      pendingCompositionChange = false;
+      if (composingText || target.composing) return;
+      notifyTextChange(target);
+    }, 0);
+  };
 
 
 
@@ -794,7 +823,29 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
 
 
         keymap.of([
-          { key: "Enter", run: continueLineOnEnter },
+          {
+            key: "Mod-Enter",
+            run: (target) => {
+              if (target.composing || !option.leaveTailCell) return false;
+              option.leaveTailCell();
+              return true;
+            },
+          },
+          {
+            key: "Enter",
+            run: (target) => {
+              if (target.composing) return false;
+              if (
+                target.state.doc.length === 0 &&
+                target.state.selection.main.empty &&
+                option.leaveTailCell
+              ) {
+                option.leaveTailCell();
+                return true;
+              }
+              return continueLineOnEnter(target);
+            },
+          },
           { key: "Shift-Enter", run: continueLineOnEnter },
 
 
@@ -804,6 +855,10 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
             run: (target) => {
               const area = target.state.selection.main;
               if (!area.empty || area.from !== 0) return false;
+              if (target.state.doc.length === 0 && option.deleteBlock) {
+                option.deleteBlock();
+                return true;
+              }
               option.openHeadBackCell?.();
               return true;
             },
@@ -840,21 +895,45 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
         theme,
         sharedCodeMirrorCaret(),
         EditorView.updateListener.of((u) => {
+          u.view.dom.classList.toggle(
+            selectingClass,
+            hasNonEmptySelection(u.view.state),
+          );
           if (u.docChanged) {
-            option.textChangeConvert(
-              u.state.doc.toString(),
-              u.state.selection.main.head,
-            );
+            if (composingText || u.view.composing) {
+              pendingCompositionChange = true;
+            } else {
+              pendingCompositionChange = false;
+              notifyTextChange(u.view);
+            }
           }
           if (u.focusChanged) {
             setEditingHost(u.view, u.view.hasFocus);
             (u.view.hasFocus ? option.clusterFocus : option.loseFocus)();
+            if (!u.view.hasFocus) {
+              composingText = false;
+              if (pendingCompositionChange) {
+                scheduleCompositionCommit(u.view);
+              }
+              const blurred = u.view;
+              if (hasNonEmptySelection(blurred.state)) {
+                queueMicrotask(() => {
+                  if (alreadyCancelDestroy || blurred.hasFocus || !blurred.dom.isConnected) return;
+                  const head = Math.min(
+                    blurred.state.doc.length,
+                    blurred.state.selection.main.head,
+                  );
+                  blurred.dispatch({ selection: { anchor: head } });
+                });
+              }
+            }
           }
         }),
       ],
     }),
   });
   setEditingHost(view, view.hasFocus);
+  view.dom.classList.toggle(selectingClass, hasNonEmptySelection(view.state));
   const activateEditingHost = () => setEditingHost(view, true);
   const deactivateEditingHost = () => {
     if (!view.hasFocus) setEditingHost(view, false);
@@ -865,6 +944,16 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
   view.dom.addEventListener("focus", activateEditingHost, true);
   view.dom.addEventListener("keydown", activateEditingHost, true);
   view.dom.addEventListener("focusout", deactivateEditingHost);
+  const compositionStart = () => {
+    composingText = true;
+    pendingCompositionChange = true;
+  };
+  const compositionEnd = () => {
+    composingText = false;
+    scheduleCompositionCommit(view);
+  };
+  view.contentDOM.addEventListener("compositionstart", compositionStart, true);
+  view.contentDOM.addEventListener("compositionend", compositionEnd, true);
 
   // WebView2 can retain a platform-drawn native caret even when an author
   // stylesheet sets transparent. Inline !important is the final precedence
@@ -923,6 +1012,7 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
       const oldValue = view.state.doc.toString();
       if (oldValue === text) return;
       const { deleteStart, deleteEnd, insert } = smallestReplacement(oldValue, text);
+      lastConvertedText = text;
       view.dispatch({ changes: { from: deleteStart, to: deleteEnd, insert: insert } });
     },
     setLanguage: (language) => {
@@ -957,6 +1047,12 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
       view.dom.removeEventListener("focus", activateEditingHost, true);
       view.dom.removeEventListener("keydown", activateEditingHost, true);
       view.dom.removeEventListener("focusout", deactivateEditingHost);
+      view.contentDOM.removeEventListener("compositionstart", compositionStart, true);
+      view.contentDOM.removeEventListener("compositionend", compositionEnd, true);
+      if (compositionTimer !== null) {
+        window.clearTimeout(compositionTimer);
+        compositionTimer = null;
+      }
       unregisterCaretSurface();
       watchSettings.disconnect();
       view.destroy();

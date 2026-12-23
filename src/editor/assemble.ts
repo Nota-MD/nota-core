@@ -80,8 +80,11 @@ import {
   emptyDocumentSchema,
 } from "./empty-paragraph";
 
-import { codeBlockKeyboardEntry, codeBlockView } from "./code-block";
+import { codeBlockView } from "./code-block";
 import { codeBlockSchemaWithMeta } from "./code-block-meta";
+import { hardbreakSchemaWithSoftBreak } from "./soft-break";
+import { blockSurfaceKeyboardEntry } from "./block-surface";
+import { transientParagraphPlugin } from "./transient-paragraph";
 import { encloseBarLanguageFillAll } from "./fence-lang";
 
 import {
@@ -126,6 +129,7 @@ import {
   inlineMarkParse,
   inlineMarkHandler,
   inlineMarkSpecPlugin,
+  literalAttentionHandler,
   inlineMarkCommand,
   inlineMarkInputRules,
   type InlineExtensionFlags,
@@ -290,6 +294,8 @@ export async function installConfigureActualExample(
 
           ...inlineMarkHandler(),
 
+          ...literalAttentionHandler(),
+
           text: textHandlerChain(prev.handlers?.text),
 
           inlineMath: inlineMathHandler(),
@@ -335,6 +341,7 @@ export async function installConfigureActualExample(
           plugin !== strongInputRule,
       ),
     )
+    .use(hardbreakSchemaWithSoftBreak)
     .use(headingSchemaWithIds)
     .use(headingIdsOnParse)
     .use(headingIdPlugin)
@@ -405,7 +412,7 @@ export async function installConfigureActualExample(
     .use(textTab(defaultIndent))
     .use(readOnly ? [] : [tableEnterKey])
 
-    .use(readOnly ? [] : [codeBlockKeyboardEntry, moveKeymap])
+    .use(readOnly ? [] : [blockSurfaceKeyboardEntry, moveKeymap])
     .use(indent)
     .use(trailingLinePlugin)
     .use(instantRender)
@@ -419,6 +426,8 @@ export async function installConfigureActualExample(
     .use(headingBoundaryShortcuts(strict))
 
     .use(paragraphWithoutBlankLine)
+
+    .use(transientParagraphPlugin)
 
     .use(emptyDocumentSchema)
     .use(codeBlockView)

@@ -18,12 +18,10 @@ if (
 if (!css.includes("background-size: 100% calc(var(--doc-line-height, 1.75) * 1em)")) {
   throw new Error("text selection does not follow the document line height");
 }
-if (
-  !css.includes(
-    "padding-block: calc(var(--doc-line-height, 1.75) * 0.5em)",
-  )
-) {
-  throw new Error("text selection vertical margin does not use half the line height");
+if (css.includes("padding-block: calc(var(--doc-line-height, 1.75) * 0.5em)")) {
+  throw new Error(
+    "text selection padding expands WebKit native marker selection past the band",
+  );
 }
 if (
   !css.includes(".nota-text-selection::selection") ||

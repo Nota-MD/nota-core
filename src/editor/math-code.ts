@@ -7,9 +7,10 @@
 
 import { coreTranslate as t } from "./core-host";
 import type { codeBlockEditor } from "./code-block-cm";
+import { BlockSurfaceRenderScheduler } from "./block-surface";
 import { createCommandTable } from "./math-commands";
 import type { MathRenderOptions } from "./math-options";
-import { renderCommonStyle } from "./mathjax-runtime";
+import { clearLatestMath, drawLatestMath } from "./math-render-target";
 import {
   createProposalBox,
   useOptionDrawPreview,
@@ -146,33 +147,39 @@ export function createNumberLearnCodeOutput(options: MathRenderOptions = {}): Nu
   const output = document.createElement("div");
   output.className = "nota-code-math-render";
   element.append(output);
-  let representNumber = 0;
+  const scheduler = new BlockSurfaceRenderScheduler<boolean>();
 
   return {
     element,
     sameStep: (source) => {
       const source2 = source.trim();
-      const selfOfRepresentNumber = ++representNumber;
       if (!source2) {
+        scheduler.invalidate();
+        clearLatestMath(output);
         element.hidden = true;
         element.dataset.state = "empty";
         output.textContent = `< ${t("Empty Math Block")} >`;
         return;
       }
       element.hidden = false;
-      element.dataset.state = "loading";
-      output.textContent = "";
-      void renderCommonStyle(source2, output, { ...options, displayMode: true, throwOnError: false })
-        .then((error) => {
-          if (selfOfRepresentNumber === representNumber) {
-            element.dataset.state = error ? "error" : "ready";
-          }
-        })
-        .catch(() => {
-          if (selfOfRepresentNumber !== representNumber) return;
+      scheduler.schedule({
+        key: source2,
+        delayMs: output.dataset.source ? 160 : 0,
+        render: async () => {
+          await drawLatestMath(output, source2, {
+            ...options,
+            displayMode: true,
+            throwOnError: false,
+          });
+          return output.dataset.state === "error";
+        },
+        apply: (error) => {
+          element.dataset.state = error ? "error" : "ready";
+        },
+        discard: () => {
           element.dataset.state = "error";
-          output.textContent = source2;
-        });
+        },
+      });
     },
   };
 }

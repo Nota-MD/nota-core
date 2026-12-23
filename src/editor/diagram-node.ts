@@ -55,7 +55,7 @@ import {
   type EditorState,
   type Transaction,
 } from "@milkdown/kit/prose/state";
-import { requestCodeBlockFocus } from "./code-block";
+import { blockSurfaceFocusRequest } from "./block-surface";
 
 
 
@@ -508,7 +508,7 @@ export const diagramFenceEnter = $prose(
           editorView.dispatch(entry.transaction);
           requestAnimationFrame(() => {
             if (editorView.isDestroyed) return;
-            if (!requestCodeBlockFocus(editorView, entry.from)) {
+            if (!blockSurfaceFocusRequest(editorView, entry.from)) {
               editorView.focus();
             }
           });

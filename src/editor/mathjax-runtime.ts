@@ -29,6 +29,10 @@ function customMathFont(target: HTMLElement): string | undefined {
   const doc = target.ownerDocument;
   const view = doc?.defaultView;
   if (!doc || !view) return undefined;
+  const declared = target
+    .closest?.<HTMLElement>("[data-nota-math-font]")
+    ?.dataset.notaMathFont?.trim();
+  if (declared) return declared;
   const family = view
     .getComputedStyle(target)
     .getPropertyValue("--font-math")

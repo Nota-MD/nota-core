@@ -120,6 +120,7 @@ files are directly informed by that lineage.
 | [`@milkdown/kit`](https://github.com/Milkdown/milkdown) | 7.22.1 | MIT | 编辑器内核（ProseMirror + remark 的封装） |
 | [`@milkdown/plugin-math`](https://github.com/Milkdown/milkdown) | 7.5.9 | MIT | 数学公式。⚠️ 同上（渲染那一半在 `src/editor/…` 与 `katexOptionsCtx`） |
 | [`@milkdown/plugin-prism`](https://github.com/Milkdown/milkdown) | 7.22.1 | MIT | 代码块语法高亮 |
+| [`@react-pdf/hyphenate`](https://github.com/diegomura/react-pdf/tree/master/packages/hyphenate) | 0.1.1 | MIT | Liang hyphenation engine and language-scoped en-US pattern export used to feed discretionary penalties into Knuth-Plass |
 | [`@tauri-apps/api`](https://github.com/tauri-apps/tauri) | 2.11.1 | Apache-2.0 OR MIT | 前端调后端 |
 | [`@tauri-apps/plugin-fs`](https://github.com/tauri-apps/plugins-workspace) | 2.5.2 | MIT OR Apache-2.0 | — |
 | [`@tauri-apps/plugin-opener`](https://github.com/tauri-apps/plugins-workspace) | 2.5.5 | MIT OR Apache-2.0 | — |

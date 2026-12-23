@@ -63,8 +63,8 @@ const schema = new Schema({
     doc: { content: "block+" },
   },
   marks: {
-    strong: {},
-    emphasis: {},
+    strong: { attrs: { marker: { default: "*" } } },
+    emphasis: { attrs: { marker: { default: "*" } } },
     inlineCode: {},
     strike_through: {},
     highlight: {},
@@ -101,6 +101,39 @@ testCase("所有 Markdown 行内格式共享一张稳定的定界符表", () => 
   ]) {
     assertion(symbols.includes(expected), `missing ${expected}`);
   }
+});
+
+testCase("underscore mark attrs survive visible source serialization", () => {
+  const strong = schema.marks.strong!.create({ marker: "_" });
+  const emphasis = schema.marks.emphasis!.create({ marker: "_" });
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [
+      schema.text("x", [strong, emphasis]),
+    ]),
+  ]);
+  const paragraph = doc.firstChild!;
+  const snapshot = serializeInlineBlock(paragraph, syntax, schema.marks);
+  assertion(snapshot, "serialized source is missing");
+  equal(snapshot.source, "___x___", "underscore delimiters were normalized");
+});
+
+testCase("bold can contain an inline code mark in visible source round-trips", () => {
+  const strong = schema.marks.strong!.create();
+  const code = schema.marks.inlineCode!.create();
+  const doc = schema.node("doc", null, [
+    schema.node("paragraph", null, [
+      schema.text("a ", [strong]),
+      schema.text("b", [strong, code]),
+      schema.text(" c", [strong]),
+    ]),
+  ]);
+  const snapshot = serializeInlineBlock(
+    doc.firstChild!,
+    syntax,
+    schema.marks,
+  );
+  assertion(snapshot, "serialized source is missing");
+  equal(snapshot.source, "**a `b` c**", "nested inline code source");
 });
 
 testCase("未完成标点保持普通文本，不变成文档节点", () => {

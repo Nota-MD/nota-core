@@ -66,6 +66,25 @@ Lua execution belong to the embedding host.
 The application plugin platform is not part of Core. Hosts may expose their own
 plugin manager and call the public editor API.
 
+## Knuth-Plass typography
+
+Knuth-Plass is applied to editable and read-only WYSIWYG paragraphs. English
+words use the Liang en-US hyphenation patterns as discretionary penalties,
+CJK text keeps kinsoku break rules, and full-width punctuation can compress or
+hang at the line end.
+
+Kerning and common ligatures remain enabled. A shaped box is measured as a
+whole with the browser canvas, so kerning and ligatures inside that box match
+rendering. Kerning across separate boxes is not modeled because CSS cannot
+expose pair adjustments; the solver treats the box boundary as a new shaping
+run. Hyphenation adds a discretionary box boundary only where a line actually
+breaks.
+
+HTML export always runs the same solver at the configured export measure, even
+when an embedding application disables Knuth-Plass for live editing. Exported
+lines are materialized as static DOM, so HTML readers and print/PDF engines do
+not depend on editor state or browser hyphenation support.
+
 ## Repository layout
 
 - `src/editor/` contains the editor runtime and host-neutral integrations.

@@ -76,17 +76,22 @@ import {
   allLanguages,
   awaitLanguageTable,
   relatedLanguages,
-  requestCodeBlockFocus,
   searchLanguages,
 } from "@/editor/code-block";
 import type { codeBlockEditor } from "@/editor/code-block-cm";
 import { createLanguagePicker } from "@/editor/lang-picker";
 import {
-  bootstrapCodeBlockExit,
-  codeBlockExitTransaction,
-  moveBootstrapCodeBlockCaret,
-  type CodeBlockExitSide,
-} from "@/editor/code-block-boundary";
+  bindCompositionSafeTextInput,
+  blockSurfaceFocusEvent,
+  blockSurfaceFocusRequest,
+  bootstrapBlockSurfaceExit,
+  createBlockSurfaceExitNavigator,
+  createBlockSurfaceSourceWriter,
+  flushPendingBlockSurfaceSources,
+  moveBootstrapBlockCaret,
+  readBlockSurfaceSource,
+  removeBlockSurfaceNode,
+} from "@/editor/block-surface";
 
 import {
   diagramLanguageFromFence,
@@ -114,16 +119,12 @@ import {
 const nodeName = "diagram";
 
 
-const guardDebounceMilliSeconds = 250;
-const pendingDiagramFlushes = new Set<() => void>();
-
 export function flushPendingDiagramSources(): void {
-  for (const flush of [...pendingDiagramFlushes]) flush();
+  flushPendingBlockSurfaceSources();
 }
 
 function readSource(node: PMNode): string {
-  const value2: unknown = node.attrs.value;
-  return typeof value2 === "string" ? value2 : "";
+  return readBlockSurfaceSource(node);
 }
 
 
@@ -223,7 +224,7 @@ function createFullDiagramView(
             .replaceWith(pos, pos + node.nodeSize, codeNode)
             .scrollIntoView(),
         );
-        queueMicrotask(() => requestCodeBlockFocus(view, pos));
+        queueMicrotask(() => blockSurfaceFocusRequest(view, pos));
       };
 
       const applyDiagramLanguage = (languageName: string) => {
@@ -266,7 +267,6 @@ function createFullDiagramView(
 
       let representNumber = 0;
 
-      let guardDebounce: number | null = null;
       let codeEditor: codeBlockEditor | null = null;
       let editorDisposed = false;
       let editorStarted = false;
@@ -396,7 +396,7 @@ function createFullDiagramView(
         });
       }
 
-      dom.addEventListener("nota-code-block-focus", focusSource);
+      dom.addEventListener(blockSurfaceFocusEvent, focusSource);
 
 
       function descriptionCard(markTitle: string, body2: string, PressButton: string | null): HTMLElement {
@@ -559,45 +559,35 @@ function createFullDiagramView(
 
 
 
-      function dispatch(newValueSource: string): void {
-        const pos = getPos();
-        if (typeof pos !== "number") return;
-
-        const node = view.state.doc.nodeAt(pos);
-        if (!node || node.type.name !== nodeName) return;
-        if (readSource(node) === newValueSource) return;
-
-        mostAfterDispatch = newValueSource;
-        view.dispatch(
-          view.state.tr.setNodeMarkup(pos, undefined, { ...node.attrs, value: newValueSource }),
-        );
-      }
-
+      const sourceWriter = createBlockSurfaceSourceWriter({
+        view,
+        getPos,
+        nodeName,
+        initialSource: mostAfterDispatch,
+        onCommit: (source) => {
+          mostAfterDispatch = source;
+        },
+      });
 
       function firstDispatch(): void {
-        if (guardDebounce === null) return;
-        window.clearTimeout(guardDebounce);
-        guardDebounce = null;
-        dispatch(codeEditor?.getText() ?? sourceBootstrap.value);
+        sourceWriter.flush();
       }
 
-      pendingDiagramFlushes.add(firstDispatch);
-
-      function leaveDiagram(side: CodeBlockExitSide): void {
-        firstDispatch();
+      const { leaveHeadCell, leaveTailCell } = createBlockSurfaceExitNavigator(
+        view,
+        getPos,
+        nodeName,
+        () => {
+          firstDispatch();
+          dom.classList.remove("nota-diagram-editing");
+        },
+      );
+      const deleteBlock = () => {
         const pos = getPos();
         if (typeof pos !== "number") return;
-        const node = view.state.doc.nodeAt(pos);
-        if (!node || node.type.name !== nodeName) return;
-        const transaction = codeBlockExitTransaction(view.state, pos, node, side);
-        if (!transaction) return;
-        leaveEditing();
-        view.dispatch(transaction.scrollIntoView());
-        view.focus();
-      }
-
-      const leaveHeadCell = () => leaveDiagram("before");
-      const leaveTailCell = () => leaveDiagram("after");
+        sourceWriter.cancel();
+        removeBlockSurfaceNode(view, pos, nodeName);
+      };
 
 
 
@@ -605,16 +595,44 @@ function createFullDiagramView(
 
       const convertSource = (newText: string) => {
         sourceBootstrap.rows = Math.max(3, newText.split("\n").length);
-        if (guardDebounce !== null) window.clearTimeout(guardDebounce);
-        guardDebounce = window.setTimeout(() => {
-          guardDebounce = null;
-          dispatch(newText);
-        }, guardDebounceMilliSeconds);
+        sourceWriter.schedule(newText);
       };
-      sourceBootstrap.addEventListener("input", () => convertSource(sourceBootstrap.value));
+      const unbindSourceInput = bindCompositionSafeTextInput(sourceBootstrap, {
+        onUpdate: () => {
+          sourceBootstrap.rows = Math.max(
+            3,
+            sourceBootstrap.value.split("\n").length,
+          );
+        },
+        onCommit: (value) => {
+          convertSource(value);
+        },
+      });
       sourceBootstrap.addEventListener("focusin", () => ensureDiagramEditor());
       sourceBootstrap.addEventListener("keydown", (event) => {
         if (event.isComposing || event.keyCode === 229) return;
+        if (
+          event.key === "Backspace" &&
+          sourceBootstrap.value === "" &&
+          sourceBootstrap.selectionStart === sourceBootstrap.selectionEnd
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          deleteBlock();
+          return;
+        }
+        if (
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          !event.altKey &&
+          sourceBootstrap.selectionStart === sourceBootstrap.selectionEnd &&
+          ((event.ctrlKey || event.metaKey) || sourceBootstrap.value === "")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          leaveTailCell();
+          return;
+        }
         if (isSaveShortcut(event)) {
           firstDispatch();
           return;
@@ -629,7 +647,7 @@ function createFullDiagramView(
         if (event.isComposing || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return;
         const caret = sourceBootstrap.selectionStart;
         if (caret === null || caret !== sourceBootstrap.selectionEnd) return;
-        const exit = bootstrapCodeBlockExit(sourceBootstrap.value, caret, event.key);
+        const exit = bootstrapBlockSurfaceExit(sourceBootstrap.value, caret, event.key);
         if (exit) {
           event.preventDefault();
           event.stopPropagation();
@@ -640,7 +658,7 @@ function createFullDiagramView(
         if (["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();
-          const next = moveBootstrapCodeBlockCaret(sourceBootstrap.value, caret, event.key);
+          const next = moveBootstrapBlockCaret(sourceBootstrap.value, caret, event.key);
           sourceBootstrap.setSelectionRange(next, next);
         }
       });
@@ -668,6 +686,7 @@ function createFullDiagramView(
               openHeadBackCell: () => view.focus(),
               leaveHeadCell,
               leaveTailCell,
+              deleteBlock,
               vimInput: vimInputConfig(view.state),
               vimHooks: vimInputHooks(view),
             });
@@ -831,6 +850,7 @@ function createFullDiagramView(
 
           if (sourceChanged) {
             mostAfterDispatch = newValueSource;
+            sourceWriter.accept(newValueSource);
             if (codeEditor && codeEditor.getText() !== newValueSource) codeEditor.setText(newValueSource);
             else if (!codeEditor && sourceBootstrap.value !== newValueSource) {
               sourceBootstrap.value = newValueSource;
@@ -884,9 +904,9 @@ function createFullDiagramView(
 
         destroy: () => {
           editorDisposed = true;
-          dom.removeEventListener("nota-code-block-focus", focusSource);
+          dom.removeEventListener(blockSurfaceFocusEvent, focusSource);
           dom.removeEventListener("mousedown", handleDiagramMouseDown);
-          pendingDiagramFlushes.delete(firstDispatch);
+          unbindSourceInput();
           stopViewportObserver?.();
           stopViewportObserver = null;
           previewResizeObserver?.disconnect();
@@ -894,7 +914,7 @@ function createFullDiagramView(
           representNumber++;
 
 
-          firstDispatch();
+          sourceWriter.dispose();
           codeEditor?.cancelDestroy();
           languagePicker.cancelDestroy();
           distinguishAgainFollowDone(followTheme);

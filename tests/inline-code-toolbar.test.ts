@@ -1,7 +1,7 @@
 /** 行内代码工具栏：空选区也要真的切换待输入标记。 */
 
 import { Schema } from "@milkdown/kit/prose/model";
-import { EditorState, NodeSelection, TextSelection } from "@milkdown/kit/prose/state";
+import { AllSelection, EditorState, NodeSelection, TextSelection } from "@milkdown/kit/prose/state";
 
 import { splitReplaceInlineCode, toggleMarkAtSelection } from "../src/editor/command-table";
 
@@ -39,7 +39,7 @@ const schema = new Schema({
   },
   marks: {
     strong: {},
-    inlineCode: { code: true, excludes: "_" },
+    inlineCode: { code: true },
   },
 });
 
@@ -95,6 +95,32 @@ testCase("有选区时给文字挂上行内代码标记", () => {
     if (node.isText && node.marks.some((m) => m.type.name === "inlineCode")) marked = true;
   });
   assertValue(marked, "选中的文字应带 inlineCode");
+});
+
+testCase("在粗体中添行内代码会保留粗体而不是拆掉原有 mark", () => {
+  const strong = schema.marks.strong!.create();
+  const doc = schema.nodes.doc.create(
+    null,
+    schema.nodes.paragraph.create(null, schema.text("abc", [strong])),
+  );
+  let state = EditorState.create({
+    schema,
+    doc,
+    selection: TextSelection.create(doc, 1, 4),
+  });
+  splitReplaceInlineCode(state, (tr) => {
+    state = state.apply(tr);
+  });
+  const first = state.doc.firstChild?.firstChild;
+  assertValue(first, "text node is missing");
+  assertValue(
+    first.marks.some((mark) => mark.type.name === "strong"),
+    "inherited strong mark was removed",
+  );
+  assertValue(
+    first.marks.some((mark) => mark.type.name === "inlineCode"),
+    "inline code mark was not added",
+  );
 });
 
 testCase("空选区点击粗体会打开下一次输入的 strong 标记", () => {
@@ -182,6 +208,33 @@ testCase("跨段粗体只改文字标记，不增加空块", () => {
     { text: "Nota 是自由软件。", strong: true },
     { text: "这是用户须知。", strong: true },
   ]), "跨段粗体没有覆盖每一段");
+});
+
+
+testCase("全选（AllSelection）时粗体会格式化选中内容而不是折叠成待输入标记", () => {
+  const doc = schema.nodes.doc.create(null, [
+    schema.nodes.paragraph.create(null, schema.text("你好")),
+    schema.nodes.paragraph.create(null, schema.text("world")),
+  ]);
+  let state = EditorState.create({
+    schema,
+    doc,
+    selection: new AllSelection(doc),
+  });
+  assertValue(
+    toggleMarkAtSelection(state, "strong", (tr) => {
+      state = state.apply(tr);
+    }),
+    "AllSelection 应接受粗体命令",
+  );
+  assertValue(!state.selection.empty, "全选加粗后不应折叠成空选区");
+  const marked: string[] = [];
+  state.doc.descendants((node) => {
+    if (node.isText && node.marks.some((mark) => mark.type.name === "strong")) {
+      marked.push(node.text ?? "");
+    }
+  });
+  equal(JSON.stringify(marked), JSON.stringify(["你好", "world"]), "AllSelection 加粗没有覆盖全部文字");
 });
 
 if (fail > 0) {

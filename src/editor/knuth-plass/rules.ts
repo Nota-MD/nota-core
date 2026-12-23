@@ -56,6 +56,28 @@ const NO_LINE_END = new Set([
   "{",
 ]);
 
+export interface CjkPunctuationRole {
+  readonly compress: "left" | "right";
+  readonly shrinkRatio: number;
+  readonly hangRatio: number;
+}
+
+export function cjkPunctuationRole(text: string): CjkPunctuationRole | null {
+  const codePoint = text.codePointAt(0);
+  if (codePoint === undefined) return null;
+  const fullWidth =
+    (codePoint >= 0x3000 && codePoint <= 0x303f) ||
+    (codePoint >= 0xff01 && codePoint <= 0xff60);
+  if (!fullWidth) return null;
+  if (NO_LINE_START.has(text)) {
+    return { compress: "left", shrinkRatio: 0.25, hangRatio: 0.5 };
+  }
+  if (NO_LINE_END.has(text)) {
+    return { compress: "right", shrinkRatio: 0.18, hangRatio: 0 };
+  }
+  return null;
+}
+
 export function isCjkGrapheme(text: string): boolean {
   const codePoint = text.codePointAt(0);
   if (codePoint === undefined) return false;

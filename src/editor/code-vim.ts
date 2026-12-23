@@ -121,6 +121,20 @@ function vimExtensions(
   ];
 }
 
+function sameVimConfig(
+  left: VimInputConfig | null,
+  right: VimInputConfig | null,
+): boolean {
+  if (left === right) return true;
+  if (!left || !right) return false;
+  return (
+    left.enabled === right.enabled &&
+    left.plugin === right.plugin &&
+    left.profile?.id === right.profile?.id &&
+    left.mappingsText === right.mappingsText
+  );
+}
+
 export class CodeMirrorVimController {
   readonly compartment = new Compartment();
   private config: VimInputConfig | null;
@@ -138,6 +152,7 @@ export class CodeMirrorVimController {
   }
 
   setConfig(view: EditorView, config: VimInputConfig | null): void {
+    if (sameVimConfig(this.config, config)) return;
     this.config = config;
     view.dispatch({
       effects: this.compartment.reconfigure(vimExtensions(config, this.hooks)),

@@ -100,6 +100,7 @@ export type EditorCommand =
   | "tableFormat"
   | "tableRowHeaders"
   | "insertText"
+  | "insertClipboard"
 
 
 
@@ -188,6 +189,7 @@ export interface CommandPayload {
 
 
   text?: string;
+  html?: string;
 
 
 

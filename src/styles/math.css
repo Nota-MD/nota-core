@@ -621,14 +621,16 @@ body > .nota-math-preview.nota-math-preview-floating.nota-math-preview-visible {
 
 body > .nota-math-preview.nota-math-preview-floating::before {
   position: absolute;
-  bottom: calc(100% - 1px);
+  bottom: calc(100% - 6px);
   left: 50%;
-  width: 0;
-  height: 0;
-  margin-left: -6px;
-  border-right: 6px solid transparent;
-  border-bottom: 7px solid var(--bg-raised);
-  border-left: 6px solid transparent;
+  width: 10px;
+  height: 10px;
+  margin-left: -5px;
+  border-top: 1px solid var(--border-strong);
+  border-left: 1px solid var(--border-strong);
+  border-top-left-radius: 2px;
+  background: var(--bg-raised);
+  transform: rotate(45deg);
   content: "";
 }
 

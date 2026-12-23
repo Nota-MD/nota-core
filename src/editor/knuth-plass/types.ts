@@ -6,6 +6,8 @@ export interface KpUnit {
   readonly to: number;
   readonly width: number;
   readonly fontSize: number;
+  readonly font?: string;
+  readonly letterSpacing?: number;
   readonly cjk: boolean;
   readonly whiteSpace: boolean;
   readonly styleKey: string;
@@ -21,6 +23,8 @@ export interface KpBoxItem {
   readonly whiteSpace: boolean;
   readonly cjk: boolean;
   readonly fontSize: number;
+  readonly compress?: "left" | "right";
+  readonly hangRight?: number;
 }
 
 export interface KpGlueItem {
@@ -37,7 +41,16 @@ export interface KpGlueItem {
   readonly afterBox?: number;
 }
 
-export type KpItem = KpBoxItem | KpGlueItem;
+export interface KpDiscretionaryItem {
+  readonly kind: "discretionary";
+  readonly from: number;
+  readonly to: number;
+  readonly width: number;
+  readonly penalty: number;
+  readonly fontSize: number;
+}
+
+export type KpItem = KpBoxItem | KpGlueItem | KpDiscretionaryItem;
 
 export interface KpLine {
   readonly start: number;

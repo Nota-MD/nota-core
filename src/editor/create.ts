@@ -41,7 +41,7 @@ import { configureNotaCoreHost } from "./core-host";
 
 
 import { installConfigureActualExample } from "./assemble";
-import { flushPendingDiagramSources } from "./diagram-view";
+import { flushPendingBlockSurfaceSources } from "./block-surface";
 import { setVimInputConfig } from "./plugin-vim-input";
 
 
@@ -394,7 +394,7 @@ export async function createEditor(options: CreateOptions): Promise<EditorHandle
 
 
     getMarkdown: () => {
-      flushPendingDiagramSources();
+      flushPendingBlockSurfaceSources();
       return editor.action((ctx) => {
         const view = ctx.get(editorViewCtx);
         const serializer = ctx.get(serializerCtx);

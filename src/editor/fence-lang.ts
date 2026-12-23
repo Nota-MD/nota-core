@@ -19,10 +19,10 @@ import type { EditorView } from "prosemirror-view";
 
 import {
   awaitLanguageTable,
-  requestCodeBlockFocus,
   searchLanguages,
   relatedLanguages,
 } from "./code-block";
+import { blockSurfaceFocusRequest } from "./block-surface";
 import { languageIcon } from "./lang-icon";
 
 const candidateLimit = 3;
@@ -106,6 +106,7 @@ export type EncloseBarLanguageKeypressAction =
   | "next"
   | "previous"
   | "commit"
+  | "tab"
   | null;
 
 
@@ -127,7 +128,7 @@ export function encloseBarLanguageKeypress(
   if (key === "ArrowDown" || keyCode === 40) return "next";
   if (key === "ArrowUp" || keyCode === 38) return "previous";
   if (key === "Enter" || keyCode === 13) return "commit";
-  if (key === "Tab" || keyCode === 9) return "commit";
+  if (key === "Tab" || keyCode === 9) return "tab";
   if (key === " " || keyCode === 32) return "commit";
   return null;
 }
@@ -239,7 +240,7 @@ export const encloseBarLanguageFillAll = $prose(
           tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from + 1, tr.doc.content.size))));
           view.dispatch(tr.scrollIntoView());
           close();
-          if (!requestCodeBlockFocus(view, from)) view.focus();
+          if (!blockSurfaceFocusRequest(view, from)) view.focus();
         };
 
         const heavyDraw = () => {
@@ -300,6 +301,8 @@ export const encloseBarLanguageFillAll = $prose(
 
         const keypress = (event: KeyboardEvent) => {
           if (!popup || !paragraph) return;
+          const isTab = event.key === "Tab" || event.keyCode === 9;
+          if (isTab && event.shiftKey) return;
           const action = encloseBarLanguageKeypress(event.key, event.isComposing, event.keyCode);
           if (!action || action === "composition") return;
           if (action === "close") {
@@ -310,6 +313,10 @@ export const encloseBarLanguageFillAll = $prose(
           } else if (action === "previous") {
             currentItem = Math.max(currentItem - 1, 0);
             activeColor();
+          } else if (action === "tab") {
+            const { from, to } = view.state.selection;
+            view.dispatch(view.state.tr.insertText("\t", from, to).scrollIntoView());
+            close();
           } else {
             const language = candidate[currentItem];
             if (!language) return;

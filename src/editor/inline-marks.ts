@@ -698,6 +698,44 @@ function createPlaceManageDevice(value: MarkSpec): PlaceManageDevice {
 
 
 
+function createLiteralAttentionDevice(
+  type: "strong" | "emphasis",
+  size: 1 | 2,
+): PlaceManageDevice {
+  return (node, _Parent, state, info) => {
+    const markerValue =
+      (node as unknown as { marker?: string }).marker ||
+      (state as unknown as { options?: Record<string, string> }).options?.[type];
+    const marker = markerValue === "_" ? "_" : "*";
+    const sequence = marker.repeat(size);
+    const tracker = state.createTracker(info);
+    const enterStack = state.enter as unknown as (name: string) => () => void;
+    const exit = enterStack(type);
+    let value = tracker.move(sequence);
+    value += state.containerPhrasing(node, {
+      ...tracker.current(),
+      before: value,
+      after: sequence.charAt(0),
+    });
+    value += tracker.move(sequence);
+    exit();
+    return value;
+  };
+}
+
+/**
+ * Keep underscore emphasis markers literal. The upstream CJK-friendly
+ * serializer replaces adjacent text characters with numeric character
+ * references when `_` appears intraword; Nota treats `_` like `*` and keeps
+ * the source markers intact.
+ */
+export function literalAttentionHandler(): Record<string, PlaceManageDevice> {
+  return {
+    strong: createLiteralAttentionDevice("strong", 2),
+    emphasis: createLiteralAttentionDevice("emphasis", 1),
+  };
+}
+
 export function inlineMarkHandler(): Record<string, PlaceManageDevice> {
   const output2: Record<string, PlaceManageDevice> = {};
   for (const value of markTable) output2[value.mdast] = createPlaceManageDevice(value);

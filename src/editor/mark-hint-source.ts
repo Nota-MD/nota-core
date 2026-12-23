@@ -60,6 +60,21 @@ export const noticeTable: readonly { name: string; left: string; right: string }
   })),
 ];
 
+function delimiterForMark(
+  name: string,
+  marker?: string,
+): { left: string; right: string } {
+  if ((name === "strong" || name === "emphasis") && marker) {
+    const character = marker.startsWith("_") ? "_" : "*";
+    const value = character.repeat(name === "strong" ? 2 : 1);
+    return { left: value, right: value };
+  }
+  return noticeTable.find((item) => item.name === name) ?? {
+    left: "",
+    right: "",
+  };
+}
+
 export interface SyntaxNodeAttribute {
   syntax: string;
   side: "left" | "right";
@@ -123,6 +138,7 @@ export const inlineSyntaxNodePlugins = inlineSyntaxNodeSpec.flat() as unknown as
 interface InlineSourceSegment {
   text: string;
   marks: readonly InlineMarkName[];
+  markers?: Partial<Record<InlineMarkName, string>>;
 }
 
 interface InlineSourceSnapshot {
@@ -208,35 +224,83 @@ export function inlineSyntaxAndEscapeDecorations(
   return decorations.length ? base.add(state.doc, decorations) : base;
 }
 
-function markNamesOn(
+interface InlineMarkUse {
+  name: InlineMarkName;
+  marker?: string;
+}
+
+function markUsesOn(
   node: PMNode,
   marks: Record<string, MarkType | undefined>,
-): InlineMarkName[] | null {
+): InlineMarkUse[] | null {
   const allowed = new Set(noticeTable.map((spec) => spec.name));
   if (node.marks.some((mark) => !allowed.has(mark.type.name))) return null;
   return noticeTable
     .filter((spec) => marks[spec.name]?.isInSet(node.marks))
-    .map((spec) => noticeName(spec.name));
+    .map((spec) => {
+      const name = noticeName(spec.name);
+      const mark = node.marks.find(
+        (candidate) => candidate.type.name === spec.name,
+      );
+      const marker = mark?.attrs.marker;
+      return {
+        name,
+        marker: marker === "_" ? "_" : undefined,
+      };
+    });
 }
 
-function sameMarks(a: readonly InlineMarkName[], b: readonly InlineMarkName[]): boolean {
-  return a.length === b.length && a.every((mark, index) => mark === b[index]);
+function sameMarkers(
+  left: Partial<Record<InlineMarkName, string>> | undefined,
+  right: Partial<Record<InlineMarkName, string>> | undefined,
+): boolean {
+  const leftKeys = left ? Object.keys(left) : [];
+  const rightKeys = right ? Object.keys(right) : [];
+  return (
+    leftKeys.length === rightKeys.length &&
+    leftKeys.every(
+      (key) =>
+        left?.[key as InlineMarkName] === right?.[key as InlineMarkName],
+    )
+  );
+}
+
+function markersOf(
+  uses: readonly InlineMarkUse[],
+): Partial<Record<InlineMarkName, string>> | undefined {
+  const markers: Partial<Record<InlineMarkName, string>> = {};
+  for (const use of uses) {
+    if (use.marker) markers[use.name] = use.marker;
+  }
+  return Object.keys(markers).length > 0 ? markers : undefined;
 }
 
 function pushSegment(
   segments: InlineSourceSegment[],
   text: string,
-  marks: readonly InlineMarkName[],
+  uses: readonly InlineMarkUse[],
 ): void {
   if (!text) return;
+  const marks = uses.map((use) => use.name);
+  const markers = markersOf(uses);
   const previous = segments.at(-1);
-  if (previous && sameMarks(previous.marks, marks)) {
+  if (
+    previous &&
+    previous.marks.length === marks.length &&
+    previous.marks.every((mark, index) => mark === marks[index]) &&
+    sameMarkers(previous.markers, markers)
+  ) {
     segments[segments.length - 1] = {
       text: previous.text + text,
       marks,
+      ...(markers ? { markers } : {}),
     };
   } else {
-    segments.push({ text: text, marks });
+    segments.push({
+      text,
+      marks,
+      ...(markers ? { markers } : {}),
+    });
   }
 }
 
@@ -253,15 +317,18 @@ export function serializeInlineBlock(
   marks: Record<string, MarkType | undefined>,
 ): InlineSourceSnapshot | null {
   let source = "";
-  let previous: InlineMarkName[] = [];
+  let previous: InlineMarkUse[] = [];
   let documentOffset = 0;
   const at = new Map<number, number>();
   const segments: InlineSourceSegment[] = [];
 
-  const emit = (side: "left" | "right", names: readonly InlineMarkName[]): void => {
-    for (const name of names) {
-      const spec = noticeTable.find((item) => item.name === name);
-      if (spec) source += side === "left" ? spec.left : spec.right;
+  const emit = (
+    side: "left" | "right",
+    uses: readonly InlineMarkUse[],
+  ): void => {
+    for (const use of uses) {
+      const spec = delimiterForMark(use.name, use.marker);
+      source += side === "left" ? spec.left : spec.right;
     }
   };
 
@@ -275,11 +342,18 @@ export function serializeInlineBlock(
       continue;
     }
     if (!child.isText) return null;
-    const current = markNamesOn(child, marks);
+    const current = markUsesOn(child, marks);
     if (current === null) return null;
 
-    const closing = previous.filter((mark) => !current.includes(mark)).reverse();
-    const opening = current.filter((mark) => !previous.includes(mark));
+    const sameUse = (left: InlineMarkUse, right: InlineMarkUse): boolean =>
+      left.name === right.name &&
+      (left.marker ?? "") === (right.marker ?? "");
+    const closing = previous
+      .filter((mark) => !current.some((candidate) => sameUse(candidate, mark)))
+      .reverse();
+    const opening = current.filter(
+      (mark) => !previous.some((candidate) => sameUse(candidate, mark)),
+    );
     emit("right", closing);
     emit("left", opening);
     previous = current;
@@ -306,7 +380,11 @@ function sameSegments(
     left.every(
       (segment, index) =>
         segment.text === right[index]?.text &&
-        sameMarks(segment.marks, right[index]?.marks ?? []),
+        segment.marks.length === (right[index]?.marks.length ?? 0) &&
+        segment.marks.every(
+          (mark, markIndex) => mark === right[index]?.marks[markIndex],
+        ) &&
+        sameMarkers(segment.markers, right[index]?.markers),
     )
   );
 }
@@ -321,9 +399,16 @@ function inlineNodes(
   let offset = 0;
   for (const segment of segments) {
     const marks = segment.marks
-      .map((name) => schema.marks[name])
-      .filter((mark): mark is MarkType => mark !== undefined)
-      .map((mark) => mark.create());
+      .map((name) => {
+        const type = schema.marks[name];
+        if (!type) return undefined;
+        const marker = segment.markers?.[name];
+        if (marker && type.spec.attrs && "marker" in type.spec.attrs) {
+          return type.create({ marker });
+        }
+        return type.create();
+      })
+      .filter((mark): mark is Mark => mark !== undefined);
     let local = 0;
     while (local < segment.text.length) {
       const escape = parsed.escapes.find((item) => item.at === offset + local);
@@ -494,7 +579,11 @@ function activeInlineMarks(
       state.selection.from >= active.from &&
       state.selection.from <= active.to
     ) {
-      activeMarks.push(type.create());
+      activeMarks.push(
+        active.marker && type.spec.attrs && "marker" in type.spec.attrs
+          ? type.create({ marker: active.marker })
+          : type.create(),
+      );
     }
   }
   return activeMarks.filter(
@@ -696,6 +785,7 @@ export interface ActiveMarkRange {
   name: string;
   left: string;
   right: string;
+  marker?: string;
   from: number;
   to: number;
   leftMarker: SyntaxMarkerRange | null;
@@ -727,6 +817,7 @@ export function findActiveMarkRange(
     from: number;
     to: number;
     marked: boolean;
+    marks: readonly Mark[];
     syntax: SyntaxNodeAttribute | null;
   }> = [];
   let offset = at.start(depth);
@@ -738,6 +829,7 @@ export function findActiveMarkRange(
       from: offset,
       to: offset + child.nodeSize,
       marked: child.isText && !syntax && type.isInSet(child.marks) !== undefined,
+      marks: child.marks,
       syntax: syntax
         ? {
             syntax: typeof attrs?.syntax === "string" ? attrs.syntax : "",
@@ -757,16 +849,23 @@ export function findActiveMarkRange(
 
     const contentFrom = rows[begin]!.from;
     const contentTo = rows[end]!.to;
+    const activeMark = rows[begin]!.marks.find(
+      (mark) => mark.type === type,
+    );
+    const activeMarker =
+      typeof activeMark?.attrs.marker === "string"
+        ? activeMark.attrs.marker
+        : undefined;
+    const delimiter = delimiterForMark(type.name, activeMarker);
     const markerGroup = (
       index: number,
       direction: -1 | 1,
       side: "left" | "right",
     ): SyntaxMarkerRange | null => {
       const first = rows[index];
-      const spec = noticeTable.find((item) => item.name === type.name);
-      const expected = spec
-        ? Array.from(side === "left" ? spec.left : spec.right).length
-        : 0;
+      const expected = Array.from(
+        side === "left" ? delimiter.left : delimiter.right,
+      ).length;
       if (
         first?.syntax?.syntax !== type.name ||
         first.syntax.side !== side
@@ -834,12 +933,11 @@ export function findActiveMarkRange(
       rightBoundary = rows[row]!.to;
     }
     if (position >= leftBoundary && position <= rightBoundary) {
-      const spec = noticeTable.find((item) => item.name === type.name);
-      if (!spec) return null;
       return {
-        name: spec.name,
-        left: spec.left,
-        right: spec.right,
+        name: type.name,
+        left: delimiter.left,
+        right: delimiter.right,
+        marker: activeMarker,
         from: contentFrom,
         to: contentTo,
         leftMarker,

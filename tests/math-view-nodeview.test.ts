@@ -326,8 +326,8 @@ await testCase("行内公式只有 `$` 弱化，源码保持强调色，预览�
     "the floating preview shadow does not cover the top triangle",
   );
   assertion(
-    /nota-math-preview-floating::before\s*\{[^}]*bottom:\s*calc\(100% - 1px\)/s.test(css),
-    "the floating preview triangle is detached from the box border",
+    /nota-math-preview-floating::before\s*\{[^}]*border-top:\s*1px solid var\(--border-strong\);\s*border-left:\s*1px solid var\(--border-strong\);[^}]*transform:\s*rotate\(45deg\)/s.test(css),
+    "the floating preview arrow lacks a matching outline around the whole bubble",
   );
   assertion(
     css.includes("background: #ffff00") && css.includes("color: #cc0000"),

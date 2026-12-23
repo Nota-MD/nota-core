@@ -497,7 +497,10 @@
 
 /* Center a one-line-height selection background around the real text box.
    The visible top and bottom edge is half of the line's remaining leading,
-   rather than WebKit's skewed native selection rectangle. */
+   rather than WebKit's skewed native selection rectangle. Do not add
+   padding-block here: WebKit paints native ::selection on adjacent syntax
+   marker atoms at the padded inline-box height, which makes the markers two
+   times taller than this band and produces a jagged selection silhouette. */
 .editor-mount .ProseMirror .nota-text-selection {
   background-color: transparent;
   background-image: linear-gradient(
@@ -508,7 +511,6 @@
   background-repeat: no-repeat;
   background-size: 100% calc(var(--doc-line-height, 1.75) * 1em);
   color: var(--nota-selection-ink, var(--select-text-font-color, highlighttext));
-  padding-block: calc(var(--doc-line-height, 1.75) * 0.5em);
   -webkit-box-decoration-break: clone;
   box-decoration-break: clone;
 }

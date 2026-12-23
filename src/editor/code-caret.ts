@@ -69,18 +69,19 @@ function drawCaret(
   const composing = view.composing || composition.isActive;
   if (composing) {
     const measured = composition.measure(view.dom.ownerDocument.getSelection());
-    if (!measured) {
-      caret.hideNow();
+    if (measured) {
+      showCaretAt(
+        caret,
+        view,
+        measured.coordinate,
+        measured.fontSize,
+        false,
+      );
       return;
     }
-    showCaretAt(
-      caret,
-      view,
-      measured.coordinate,
-      measured.fontSize,
-      false,
-    );
-    return;
+    // Candidate-window IMEs do not expose preedit text in the DOM. Fall
+    // through to CodeMirror's authoritative selection so the caret stays at
+    // the committed insertion point.
   }
 
   if (!selection.empty) {

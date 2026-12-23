@@ -1,4 +1,6 @@
-import { canBreakBetween } from "./rules";
+import { hyphenationCuts } from "./hyphenate";
+import { measureKpText } from "./measure";
+import { canBreakBetween, cjkPunctuationRole } from "./rules";
 import type {
   KpAlignment,
   KpItem,
@@ -17,6 +19,7 @@ const LINE_PENALTY = 10;
 const ADJACENT_FITNESS_DEMERITS = 10_000;
 // Keep the previous short-last-line preference relative to line demerits.
 const SHORT_FINAL_LINE_DEMERITS = 100_000;
+const HYPHEN_PENALTY = 50;
 
 interface RawLine {
   start: number;
@@ -56,6 +59,41 @@ function zeroGlue(
     fontSize,
     afterBox,
   };
+}
+
+function runText(units: readonly KpUnit[]): string {
+  return units.map((unit) => unit.text).join("");
+}
+
+function measureRun(units: readonly KpUnit[], text = runText(units)): number {
+  const first = units[0];
+  const measured = measureKpText(
+    text,
+    first?.font,
+    first?.letterSpacing,
+  );
+  return measured ?? units.reduce((sum, unit) => sum + unit.width, 0);
+}
+
+function pushLatinBox(
+  items: KpItem[],
+  units: readonly KpUnit[],
+): number {
+  const first = units[0];
+  const last = units.at(-1);
+  if (!first || !last) return -1;
+  items.push({
+    kind: "box",
+    from: first.from,
+    to: last.to,
+    width: measureRun(units),
+    stretch: 0,
+    shrink: 0,
+    whiteSpace: false,
+    cjk: false,
+    fontSize: last.fontSize,
+  });
+  return items.length - 1;
 }
 
 export function buildKpItems(units: readonly KpUnit[]): KpItem[] {
@@ -100,16 +138,23 @@ export function buildKpItems(units: readonly KpUnit[]): KpItem[] {
     }
 
     if (unit.cjk) {
+      const punctuation = cjkPunctuationRole(unit.text);
       items.push({
         kind: "box",
         from: unit.from,
         to: unit.to,
         width: unit.width,
         stretch: 0,
-        shrink: 0,
+        shrink: punctuation ? unit.fontSize * punctuation.shrinkRatio : 0,
         whiteSpace: false,
         cjk: true,
         fontSize: unit.fontSize,
+        ...(punctuation
+          ? {
+              compress: punctuation.compress,
+              hangRight: unit.fontSize * punctuation.hangRatio,
+            }
+          : {}),
       });
       lastBox = items.length - 1;
       previousNonSpace = unit;
@@ -122,38 +167,43 @@ export function buildKpItems(units: readonly KpUnit[]): KpItem[] {
     }
 
     const first = unit;
-    let from = first.from;
-    let to = first.to;
-    let width = first.width;
-    let fontSize = first.fontSize;
-    let lastUnit = first;
     const styleKey = first.styleKey;
+    const group: KpUnit[] = [first];
     index += 1;
     while (index < units.length) {
       const next = units[index];
       if (!next || next.whiteSpace || next.cjk || next.styleKey !== styleKey) break;
-      width += next.width;
-      to = next.to;
-      fontSize = next.fontSize;
-      lastUnit = next;
+      group.push(next);
       index += 1;
     }
-    items.push({
-      kind: "box",
-      from,
-      to,
-      width,
-      stretch: 0,
-      shrink: 0,
-      whiteSpace: false,
-      cjk: false,
-      fontSize,
-    });
-    lastBox = items.length - 1;
+    const text = runText(group);
+    const cuts = new Set(hyphenationCuts(text));
+    let segment: KpUnit[] = [];
+    let offset = 0;
+    for (const part of group) {
+      segment.push(part);
+      offset += part.text.length;
+      if (cuts.has(offset) && offset < text.length) {
+        lastBox = pushLatinBox(items, segment);
+        const fontSize = part.fontSize;
+        items.push({
+          kind: "discretionary",
+          from: part.to,
+          to: part.to,
+          width: measureKpText("-", part.font, part.letterSpacing) ??
+            fontSize * 0.35,
+          penalty: HYPHEN_PENALTY,
+          fontSize,
+        });
+        segment = [];
+      }
+    }
+    if (segment.length > 0) lastBox = pushLatinBox(items, segment);
+    const lastUnit = group.at(-1) ?? first;
     previousNonSpace = lastUnit;
     const next = units[index];
     if (next && next.cjk && canBreakBetween(lastUnit.text, next.text)) {
-      items.push(zeroGlue(to, fontSize, lastBox));
+      items.push(zeroGlue(lastUnit.to, lastUnit.fontSize, lastBox));
     }
   }
 
@@ -187,23 +237,33 @@ export function solveKp(
   for (let index = 0; index < count; index += 1) {
     const item = items[index];
     if (!item) continue;
-    prefixWidth[index + 1] = prefixWidth[index]! + item.width;
-    prefixStretch[index + 1] = prefixStretch[index]! + item.stretch;
-    prefixShrink[index + 1] = prefixShrink[index]! + item.shrink;
+    prefixWidth[index + 1] =
+      prefixWidth[index]! + (item.kind === "discretionary" ? 0 : item.width);
+    prefixStretch[index + 1] =
+      prefixStretch[index]! +
+      (item.kind === "discretionary" ? 0 : item.stretch);
+    prefixShrink[index + 1] =
+      prefixShrink[index]! +
+      (item.kind === "discretionary" ? 0 : item.shrink);
   }
 
-  const breakpoints: Array<{ index: number; penalty: number }> = [];
+  const breakpoints: Array<{ index: number; penalty: number; width: number }> = [];
   for (let index = 1; index < count; index += 1) {
     const item = items[index];
     if (
-      item?.kind === "glue" &&
+      item &&
+      item.kind !== "box" &&
       Number.isFinite(item.penalty) &&
       item.penalty < KP_FORBIDDEN_PENALTY
     ) {
-      breakpoints.push({ index, penalty: item.penalty });
+      breakpoints.push({
+        index,
+        penalty: item.penalty,
+        width: item.kind === "discretionary" ? item.width : 0,
+      });
     }
   }
-  breakpoints.push({ index: count, penalty: 0 });
+  breakpoints.push({ index: count, penalty: 0, width: 0 });
 
   let active = new Map<string, State>();
   active.set("0:1", {
@@ -227,8 +287,14 @@ export function solveKp(
       candidates += 1;
       if (candidates > MAX_CANDIDATES) return null;
 
+      const prior = items[breakIndex - 1];
+      const hanging =
+        !final && prior?.kind === "box" ? (prior.hangRight ?? 0) : 0;
       const naturalWidth =
-        prefixWidth[breakIndex]! - prefixWidth[state.pos]!;
+        prefixWidth[breakIndex]! -
+        prefixWidth[state.pos]! +
+        breakpoint.width -
+        hanging;
       const stretch =
         prefixStretch[breakIndex]! - prefixStretch[state.pos]!;
       const shrink =
@@ -346,8 +412,18 @@ export function solveKp(
       if (Math.abs(delta) > EPSILON && capacity > EPSILON) {
         for (let index = line.start; index < line.end; index += 1) {
           const item = items[index];
-          if (!item || item.kind !== "glue") continue;
-          const itemCapacity = delta >= 0 ? item.stretch : item.shrink;
+          if (
+            !item ||
+            item.kind === "discretionary"
+          ) {
+            continue;
+          }
+          const itemCapacity =
+            delta >= 0
+              ? item.kind === "glue"
+                ? item.stretch
+                : 0
+              : item.shrink;
           if (itemCapacity > 0) {
             adjustments.set(index, delta * (itemCapacity / capacity));
           }

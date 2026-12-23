@@ -55,6 +55,7 @@ import { lift, toggleMark } from "@milkdown/kit/prose/commands";
 import { undoInputRule } from "@milkdown/kit/prose/inputrules";
 import { liftListItem } from "@milkdown/kit/prose/schema-list";
 import {
+  AllSelection,
   NodeSelection,
   Plugin,
   TextSelection,
@@ -258,16 +259,14 @@ export function splitReplaceInlineCode(
 
   if (empty) {
     if (toggleCollapsedSourceMark(state, "inlineCode", dispatch)) return true;
-    const alreadyOpen = (state.storedMarks ?? $from.marks()).some((m) => m.type === type);
+    const current = state.storedMarks ?? $from.marks();
+    const alreadyOpen = current.some((m) => m.type === type);
     const tr = state.tr;
-    if (alreadyOpen) {
-      tr.removeStoredMark(type);
-    } else {
-      for (const mark of Object.values(state.schema.marks)) {
-        if (mark !== type) tr.removeStoredMark(mark);
-      }
-      tr.addStoredMark(type.create());
-    }
+    tr.setStoredMarks(
+      alreadyOpen
+        ? current.filter((mark) => mark.type !== type)
+        : [...current.filter((mark) => mark.type !== type), type.create()],
+    );
     dispatch?.(tr.scrollIntoView());
     return true;
   }
@@ -278,9 +277,6 @@ export function splitReplaceInlineCode(
   }
 
   const tr = state.tr;
-  for (const mark of Object.values(state.schema.marks)) {
-    if (mark !== type) tr.removeMark(from, to, mark);
-  }
   dispatch?.(tr.addMark(from, to, type.create()).scrollIntoView());
   return true;
 }
@@ -303,7 +299,16 @@ export function toggleMarkAtSelection(
   if (toggleCollapsedSourceMark(state, markName, dispatch)) return true;
 
   const tr = state.tr;
-  if (!(state.selection instanceof TextSelection)) {
+  if (state.selection instanceof AllSelection) {
+    const start = TextSelection.near(state.doc.resolve(0), 1);
+    const end = TextSelection.near(
+      state.doc.resolve(state.doc.content.size),
+      -1,
+    );
+    if (start.from < end.from) {
+      tr.setSelection(TextSelection.create(state.doc, start.from, end.from));
+    }
+  } else if (!(state.selection instanceof TextSelection)) {
     const position = Math.min(Math.max(1, state.selection.head), state.doc.content.size - 1);
     tr.setSelection(TextSelection.near(state.doc.resolve(position), 1));
   }
@@ -651,6 +656,20 @@ const COMMANDS: Record<BlockCommand, (editor: Editor, payload?: CommandPayload) 
       view.focus();
       if (text) view.pasteText(text);
       else view.dispatch(view.state.tr.deleteSelection());
+    });
+  },
+  insertClipboard: (e, p) => {
+    const html = p?.html ?? "";
+    const text = p?.text ?? "";
+    e.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.focus();
+      if (html && view.pasteHTML(html)) return;
+      if (text) {
+        view.pasteText(text);
+        return;
+      }
+      if (!html) view.dispatch(view.state.tr.deleteSelection());
     });
   },
 };

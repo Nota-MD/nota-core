@@ -13,6 +13,12 @@ if (!selectionRule.includes("color-mix(in srgb, var(--fg) 16%, transparent)")) {
 if (selectionRule.includes("var(--bg-active)")) {
   throw new Error("code-block selection still uses the low-contrast active surface token");
 }
+if (
+  !source.includes("nota-cm-selecting") ||
+  !blocksCss.includes(".cm-editor.nota-cm-selecting .cm-line.cm-activeLine")
+) {
+  throw new Error("active-line wash still tints selected code or Mermaid lines");
+}
 if (!source.includes("drawSelection()")) {
   throw new Error("code-block selection lost the full-line selection layer");
 }

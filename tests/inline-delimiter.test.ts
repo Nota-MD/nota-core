@@ -108,6 +108,60 @@ testCase("三星号生成粗体与斜体嵌套", () => {
   );
 });
 
+testCase("bold containing an inline code span keeps canonical nested mark order", () => {
+  const parsed = parseInlineDelimiters("**a `b` c**");
+  equal(
+    inlineTextSegments(parsed),
+    [
+      { text: "a ", marks: ["strong"] },
+      { text: "b", marks: ["strong", "inlineCode"] },
+      { text: " c", marks: ["strong"] },
+    ],
+    "nested inline code",
+  );
+});
+
+testCase("underscore emphasis preserves its marker instead of rewriting to stars", () => {
+  equal(
+    inlineTextSegments(parseInlineDelimiters("_x_")),
+    [{ text: "x", marks: ["emphasis"], markers: { emphasis: "_" } }],
+    "underscore emphasis",
+  );
+  equal(
+    inlineTextSegments(parseInlineDelimiters("__x__")),
+    [{ text: "x", marks: ["strong"], markers: { strong: "_" } }],
+    "underscore strong",
+  );
+});
+
+testCase("underscore strong and emphasis follow the same intraword rules as asterisks", () => {
+  equal(
+    inlineTextSegments(parseInlineDelimiters("你好__1__")),
+    [
+      { text: "你好", marks: [] },
+      { text: "1", marks: ["strong"], markers: { strong: "_" } },
+    ],
+    "CJK-adjacent underscore strong",
+  );
+  equal(
+    inlineTextSegments(parseInlineDelimiters("你好_1_")),
+    [
+      { text: "你好", marks: [] },
+      { text: "1", marks: ["emphasis"], markers: { emphasis: "_" } },
+    ],
+    "CJK-adjacent underscore emphasis",
+  );
+  equal(
+    inlineTextSegments(parseInlineDelimiters("a__b__c")),
+    [
+      { text: "a", marks: [] },
+      { text: "b", marks: ["strong"], markers: { strong: "_" } },
+      { text: "c", marks: [] },
+    ],
+    "intraword underscore strong",
+  );
+});
+
 testCase("转义符号保持字面且不参与配对", () => {
   equal(shape("\\*x*"), {
     text: "*x*",

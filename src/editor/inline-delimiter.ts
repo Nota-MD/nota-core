@@ -14,6 +14,7 @@ export interface InlineMarkRange {
   from: number;
   to: number;
   marks: readonly InlineMarkName[];
+  marker?: string;
 }
 
 export interface InlineDelimiterParse {
@@ -27,6 +28,7 @@ export interface InlineDelimiterParse {
 export interface InlineTextSegment {
   text: string;
   marks: readonly InlineMarkName[];
+  markers?: Partial<Record<InlineMarkName, string>>;
 }
 
 interface DelimiterRule {
@@ -34,9 +36,21 @@ interface DelimiterRule {
   contentGroup: number;
   /** Length of the opening run, or null when capture group 1 is the opener. */
   fixedOpenLength: number | null;
+  markerGroup?: number;
   marks: readonly InlineMarkName[];
   recursive: boolean;
 }
+
+const inlineMarkOrder: readonly InlineMarkName[] = [
+  "strong",
+  "emphasis",
+  "inlineCode",
+  "strike_through",
+  "highlight",
+  "superscript",
+  "subscript",
+  "underline",
+];
 
 /**
  * The editor's inline parser is intentionally sequential. At every source
@@ -51,6 +65,7 @@ const delimiterRules: readonly DelimiterRule[] = [
     pattern: /^(\*\*|__)(?=[^\s*_])([^\r]*?)\1/,
     contentGroup: 2,
     fixedOpenLength: null,
+    markerGroup: 1,
     marks: ["strong"],
     recursive: true,
   },
@@ -58,6 +73,7 @@ const delimiterRules: readonly DelimiterRule[] = [
     pattern: /^(\*\*|__)(?=\S)([^\r]*?\S?[*_]?)\1/,
     contentGroup: 2,
     fixedOpenLength: null,
+    markerGroup: 1,
     marks: ["strong"],
     recursive: true,
   },
@@ -65,6 +81,7 @@ const delimiterRules: readonly DelimiterRule[] = [
     pattern: /^(_)(?=\S)([^\r]*?[^\s_])\1(?!\1)/,
     contentGroup: 2,
     fixedOpenLength: null,
+    markerGroup: 1,
     marks: ["emphasis"],
     recursive: true,
   },
@@ -72,6 +89,7 @@ const delimiterRules: readonly DelimiterRule[] = [
     pattern: /^(\*)(?=\S)([^\r]*?[^\s*])(\1{1}|\1{3})(?!\1)/,
     contentGroup: 2,
     fixedOpenLength: null,
+    markerGroup: 1,
     marks: ["emphasis"],
     recursive: true,
   },
@@ -248,9 +266,23 @@ function parseGfmEmphasis(
     for (const child of node.children ?? []) walk(child);
     const outputEnd = output.length;
     if (node.type === "emphasis") {
-      ranges.push({ from: outputStart, to: outputEnd, marks: ["emphasis"] });
+      ranges.push({
+        from: outputStart,
+        to: outputEnd,
+        marks: ["emphasis"],
+        ...(start !== undefined && source[start] === "_"
+          ? { marker: "_" }
+          : {}),
+      });
     } else if (node.type === "strong") {
-      ranges.push({ from: outputStart, to: outputEnd, marks: ["strong"] });
+      ranges.push({
+        from: outputStart,
+        to: outputEnd,
+        marks: ["strong"],
+        ...(start !== undefined && source[start] === "_"
+          ? { marker: "_" }
+          : {}),
+      });
     }
     if (end !== undefined && node.type !== "paragraph") {
       const children = node.children ?? [];
@@ -370,10 +402,14 @@ class InlineParser {
         }
         const outputTo = this.output.length;
         if (outputTo > outputFrom) {
+          const rawMarker = rule.markerGroup
+            ? result[rule.markerGroup] ?? ""
+            : "";
           this.ranges.push({
             from: outputFrom,
             to: outputTo,
             marks: rule.marks,
+            marker: rawMarker.startsWith("_") ? "_" : undefined,
           });
         }
         const end = index + whole.length;
@@ -408,7 +444,10 @@ export function parseInlineDelimiters(
     // this ambiguous shape.
     const typedownNearestStrong =
       /\*\*(?!\*)[^\r\n]*?[^*\\]\*(?!\*)[^\r\n]*?\*\*/.test(source);
-    if (!typedownNearestStrong) {
+    // Underscore delimiters follow the same Typedown rules as asterisks so
+    // `__1__` after CJK text renders like `**1**` instead of staying literal.
+    const usesUnderscoreDelimiters = /_{1,2}(?=[^\s_])/.test(source);
+    if (!typedownNearestStrong && !usesUnderscoreDelimiters) {
       const standard = parseGfmEmphasis(source, enabled);
       if (standard) return standard;
     }
@@ -423,21 +462,45 @@ export function inlineTextSegments(
 ): InlineTextSegment[] {
   const segments: InlineTextSegment[] = [];
   for (let offset = 0; offset < parsed.text.length; offset++) {
-    const marks = parsed.ranges
-      .filter((range) => range.from <= offset && offset < range.to)
-      .flatMap((range) => range.marks)
-      .filter((mark, index, all) => all.indexOf(mark) === index)
-      .filter((mark) => accepted === null || accepted.has(mark));
+    const marks: InlineMarkName[] = [];
+    const markers: Partial<Record<InlineMarkName, string>> = {};
+    for (const name of inlineMarkOrder) {
+      if (accepted !== null && !accepted.has(name)) continue;
+      const ranges = parsed.ranges.filter(
+        (range) =>
+          range.from <= offset &&
+          offset < range.to &&
+          range.marks.includes(name),
+      );
+      if (ranges.length === 0) continue;
+      marks.push(name);
+      const marker = ranges.at(-1)?.marker;
+      if (marker) markers[name] = marker;
+    }
     const char = parsed.text[offset]!;
     const previous = segments.at(-1);
+    const markersMatch =
+      previous?.markers !== undefined &&
+      Object.keys(markers).length === Object.keys(previous.markers).length &&
+      Object.entries(markers).every(
+        ([name, marker]) =>
+          previous.markers?.[name as InlineMarkName] === marker,
+      );
     if (
       previous &&
       previous.marks.length === marks.length &&
-      previous.marks.every((mark, index) => mark === marks[index])
+      previous.marks.every((mark, index) => mark === marks[index]) &&
+      (Object.keys(markers).length === 0
+        ? previous.markers === undefined
+        : markersMatch)
     ) {
       previous.text += char;
     } else {
-      segments.push({ text: char, marks });
+      segments.push({
+        text: char,
+        marks,
+        ...(Object.keys(markers).length > 0 ? { markers } : {}),
+      });
     }
   }
   return segments;

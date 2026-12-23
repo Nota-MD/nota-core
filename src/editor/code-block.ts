@@ -27,9 +27,9 @@ import { codeBlockSchemaWithMeta } from "./code-block-meta";
 import { mathOptionsCtx } from "./math-schema";
 import { redo, undo } from "@milkdown/kit/prose/history";
 import type { Node as PMNode } from "@milkdown/kit/prose/model";
-import { Plugin, PluginKey, TextSelection, type Command } from "@milkdown/kit/prose/state";
+import { TextSelection, type Command } from "@milkdown/kit/prose/state";
 import type { EditorView, NodeView } from "prosemirror-view";
-import { $prose, $view } from "@milkdown/kit/utils";
+import { $view } from "@milkdown/kit/utils";
 import type { MathRenderOptions } from "./math-options";
 import { refractor } from "refractor";
 import { coreTranslate as t } from "./core-host";
@@ -38,14 +38,14 @@ import { smallestReplacement } from "./code-block-change";
 import type { codeBlockEditor } from "./code-block-cm";
 import { liftCodeBlockToParagraphs } from "./code-block-lift";
 import {
-  bootstrapCodeBlockExit,
-  clampCodeBlockSelectionOffset,
-  createBareFenceBlock,
-  keyboardEntryPosition,
-  codeBlockExitTransaction,
-  moveBootstrapCodeBlockCaret,
-  type CodeBlockExitSide,
-} from "./code-block-boundary";
+  bindCompositionSafeTextInput,
+  blockSurfaceFocusEvent,
+  bootstrapBlockSurfaceExit,
+  clampBlockSurfaceOffset,
+  createBlockSurfaceExitNavigator,
+  moveBootstrapBlockCaret,
+  removeBlockSurfaceNode,
+} from "./block-surface";
 import { createHTMLPreview } from "./code-preview";
 import { createLanguagePicker } from "./lang-picker";
 import { hasDedicatedBelongIcon } from "./lang-icon";
@@ -71,64 +71,6 @@ import { observeNearViewport } from "./viewport-visibility";
 
 
 const NO_LANGUAGE = "";
-
-
-const codeBlockFocusEvent = "nota-code-block-focus";
-
-
-
-
-
-export function requestCodeBlockFocus(view: EditorView, pos: number): boolean {
-  const dom = view.nodeDOM(pos);
-  if (!(dom instanceof HTMLElement)) return false;
-  dom.dispatchEvent(new Event(codeBlockFocusEvent));
-  return true;
-}
-
-
-export const codeBlockKeyboardEntry = $prose(
-  () =>
-    new Plugin({
-      key: new PluginKey("nota-code-block-keyboard-entry"),
-      view: (editorView) => {
-        const onKeyDown = (event: KeyboardEvent) => {
-          if (
-            event.target instanceof Element &&
-            event.target.closest(".cm-editor") !== null
-          ) {
-            return;
-          }
-          if (
-            editorView.composing ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.altKey ||
-            event.shiftKey
-          ) {
-            return;
-          }
-          if (event.key === "Enter") {
-            const entry = createBareFenceBlock(editorView.state);
-            if (!entry) return;
-            editorView.dispatch(entry.transaction.scrollIntoView());
-            event.preventDefault();
-            event.stopPropagation();
-            requestCodeBlockFocus(editorView, entry.from);
-            return;
-          }
-          const position = keyboardEntryPosition(editorView.state, event.key);
-          if (position === null || !requestCodeBlockFocus(editorView, position)) return;
-          event.preventDefault();
-          event.stopPropagation();
-        };
-        editorView.dom.addEventListener("keydown", onKeyDown, true);
-        return {
-          destroy: () => editorView.dom.removeEventListener("keydown", onKeyDown, true),
-        };
-      },
-    }),
-);
 
 
 const MATH_LANGUAGE_ID = "math";
@@ -482,18 +424,13 @@ export const codeBlockView = $view(
       };
 
 
-      const leaveCodeBlock = (side: CodeBlockExitSide) => {
+      const { leaveHeadCell, leaveTailCell } =
+        createBlockSurfaceExitNavigator(view, getPos, "code_block");
+      const deleteBlock = () => {
         const pos = getPos();
         if (typeof pos !== "number") return;
-        const current = view.state.doc.nodeAt(pos);
-        if (!current || current.type.name !== "code_block") return;
-        const transaction = codeBlockExitTransaction(view.state, pos, current, side);
-        if (!transaction) return;
-        view.dispatch(transaction.scrollIntoView());
-        view.focus();
+        removeBlockSurfaceNode(view, pos, "code_block");
       };
-      const leaveHeadCell = () => leaveCodeBlock("before");
-      const leaveTailCell = () => leaveCodeBlock("after");
 
 
 
@@ -567,9 +504,13 @@ export const codeBlockView = $view(
         }
       }
 
-      bootstrap.addEventListener("input", () => {
-        bootstrap.rows = Math.max(1, bootstrap.value.split("\n").length);
-        pushReturnDocument(bootstrap.value, bootstrap.selectionStart);
+      const unbindBootstrap = bindCompositionSafeTextInput(bootstrap, {
+        onUpdate: () => {
+          bootstrap.rows = Math.max(1, bootstrap.value.split("\n").length);
+        },
+        onCommit: (value, cursor) => {
+          pushReturnDocument(value, cursor);
+        },
       });
 
 
@@ -616,6 +557,7 @@ export const codeBlockView = $view(
               openHeadBackCell: openHeadCell,
               leaveHeadCell,
               leaveTailCell,
+              deleteBlock,
               vimInput: vimInputConfig(view.state),
               vimHooks: vimInputHooks(view),
             });
@@ -640,19 +582,37 @@ export const codeBlockView = $view(
       };
       bootstrap.addEventListener("focusin", ensureCodeBlockEditor);
       bootstrap.addEventListener("keydown", (event) => {
+        if (event.isComposing || bootstrap.selectionStart !== bootstrap.selectionEnd) {
+          return;
+        }
+        if (event.key === "Backspace" && bootstrap.value === "") {
+          event.preventDefault();
+          event.stopPropagation();
+          deleteBlock();
+          return;
+        }
         if (
-          event.isComposing ||
+          event.key === "Enter" &&
+          !event.shiftKey &&
+          !event.altKey &&
+          ((event.ctrlKey || event.metaKey) || bootstrap.value === "")
+        ) {
+          event.preventDefault();
+          event.stopPropagation();
+          leaveTailCell();
+          return;
+        }
+        if (
           event.shiftKey ||
           event.ctrlKey ||
           event.metaKey ||
-          event.altKey ||
-          bootstrap.selectionStart !== bootstrap.selectionEnd
+          event.altKey
         ) {
           return;
         }
         const caret = bootstrap.selectionStart;
         if (caret === null) return;
-        const exit = bootstrapCodeBlockExit(bootstrap.value, caret, event.key);
+        const exit = bootstrapBlockSurfaceExit(bootstrap.value, caret, event.key);
         if (exit) {
           event.preventDefault();
           event.stopPropagation();
@@ -663,7 +623,7 @@ export const codeBlockView = $view(
         if (["ArrowLeft", "ArrowUp", "ArrowRight", "ArrowDown"].includes(event.key)) {
           event.preventDefault();
           event.stopPropagation();
-          const next = moveBootstrapCodeBlockCaret(bootstrap.value, caret, event.key);
+          const next = moveBootstrapBlockCaret(bootstrap.value, caret, event.key);
           bootstrap.setSelectionRange(next, next);
         }
       });
@@ -752,7 +712,7 @@ export const codeBlockView = $view(
         if (codeEditor) codeEditor.clusterFocus();
         else bootstrap.focus();
       };
-      wrap.addEventListener(codeBlockFocusEvent, requestFocus);
+      wrap.addEventListener(blockSurfaceFocusEvent, requestFocus);
 
       if (!view.editable) queueMicrotask(startHeavyContent);
       else if (!shouldHydrateNearViewport(view.state.doc.content.size)) {
@@ -917,8 +877,8 @@ export const codeBlockView = $view(
           ensureCodeBlockEditor();
           setMathEditingState(true);
           const length = codeEditor?.getText().length ?? currentNode.textContent.length;
-          const anchor = clampCodeBlockSelectionOffset(length, anchorPosition);
-          const head = clampCodeBlockSelectionOffset(length, headPosition);
+          const anchor = clampBlockSurfaceOffset(length, anchorPosition);
+          const head = clampBlockSurfaceOffset(length, headPosition);
           waitingSelection = [anchor, head];
           if (codeEditor) {
             codeEditor.setSelection(anchor, head);
@@ -938,7 +898,8 @@ export const codeBlockView = $view(
           stopVisibilityObserver = null;
           languageLayoutObserver?.disconnect();
           cancelAnimationFrame(languageLayoutFrame);
-          wrap.removeEventListener(codeBlockFocusEvent, requestFocus);
+          wrap.removeEventListener(blockSurfaceFocusEvent, requestFocus);
+          unbindBootstrap();
           if (languageLayoutStarted) {
             window.removeEventListener("resize", scheduleLanguageLayout);
             document.removeEventListener("scroll", scheduleLanguageLayout, true);

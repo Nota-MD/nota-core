@@ -16,7 +16,6 @@ import {
   allLanguages,
   awaitLanguageTable,
   relatedLanguages,
-  requestCodeBlockFocus,
   searchLanguages,
 } from "./code-block";
 import type { codeBlockEditor } from "./code-block-cm";
@@ -52,7 +51,14 @@ import {
 import { exactTextSelection } from "./inline-caret";
 import { drawUpstream, readSource, writeMathSource } from "./math-view-source";
 import { preserveInlineMathSourceFocus, scheduleInlineMathFocus } from "./math-inline-focus";
-import { createCodeBlockExitNavigator } from "./code-block-boundary";
+import {
+  BlockSurfaceRenderScheduler,
+  blockSurfaceFocusEvent,
+  blockSurfaceFocusRequest,
+  createBlockSurfaceExitNavigator,
+  createBlockSurfaceSourceWriter,
+  removeBlockSurfaceNode,
+} from "./block-surface";
 import {
   bindInlineMathSourceEvents,
   insertBackslashAtSelection,
@@ -143,7 +149,7 @@ function createFullCommonStyleView(
           .replaceWith(pos, pos + node.nodeSize, codeNode)
           .scrollIntoView(),
       );
-      queueMicrotask(() => requestCodeBlockFocus(view, pos));
+      queueMicrotask(() => blockSurfaceFocusRequest(view, pos));
     };
 
     const blockLanguagePicker =
@@ -242,8 +248,33 @@ function createFullCommonStyleView(
     }
 
     let mostAfterDispatch = readSource(initialStart); let decorationCurrent = readDecoration(decorations);
+    const surfaceWriter = inline
+      ? null
+      : createBlockSurfaceSourceWriter({
+          view,
+          getPos,
+          nodeName: "math_block",
+          initialSource: mostAfterDispatch,
+          delayMs: 80,
+          onCommit: (source) => {
+            mostAfterDispatch = source;
+          },
+        });
+    const previewScheduler = new BlockSurfaceRenderScheduler<void>();
 
     let nodeSelected = view.state.selection instanceof NodeSelection; let boxContainsFocus = false;
+    let replacingSourceControl = false;
+    const blockExit = inline
+      ? null
+      : createBlockSurfaceExitNavigator(
+          view,
+          getPos,
+          "math_block",
+          () => {
+            surfaceWriter?.flush();
+            boxContainsFocus = false;
+          },
+        );
     let virtualized = false;
     let stopViewportObserver: (() => void) | null = null;
 
@@ -264,6 +295,14 @@ function createFullCommonStyleView(
       );
 
     const drawEnter = (target: HTMLElement, source2: string) => drawLatestMath(target, source2, option);
+    const schedulePreviewDraw = (target: HTMLElement, source2: string): void => {
+      previewScheduler.schedule({
+        key: `preview|${source2}`,
+        delayMs: inline ? 0 : 100,
+        render: () => drawLatestMath(target, source2, option),
+        apply: () => {},
+      });
+    };
 
     function drawVirtualPlaceholder(width = 0, height = 0): void {
       clearLatestMath(render);
@@ -303,6 +342,7 @@ function createFullCommonStyleView(
     function heavyDraw(): void {
       if (!view.editable) {
         render.replaceChildren();
+        previewScheduler.invalidate();
         clearLatestMath(preview);
         render.dataset.state = ""; preview.dataset.state = "";
         delete render.dataset.source; delete preview.dataset.source;
@@ -318,6 +358,7 @@ function createFullCommonStyleView(
         render.replaceChildren(); render.dataset.state = ""; delete render.dataset.source;
 
         if (emptyValue) {
+          previewScheduler.invalidate();
           if (inline) {
             clearLatestMath(preview);
             preview.dataset.state = "";
@@ -331,11 +372,12 @@ function createFullCommonStyleView(
           }
         } else {
           if (inline) inlinePreview?.setVisible(true);
-          drawEnter(preview, source2);
+          schedulePreviewDraw(preview, source2);
         }
         return;
       }
 
+      previewScheduler.invalidate();
       clearLatestMath(preview);
       preview.dataset.state = "";
       delete preview.dataset.source;
@@ -390,7 +432,6 @@ function createFullCommonStyleView(
       void import("./code-block-cm")
         .then(({ createCodeBlockEditor }) => {
           if (!dom.isConnected) return;
-          const exit = createCodeBlockExitNavigator(view, getPos, "math_block");
           const editor = createCodeBlockEditor({
             initialStartText: readSource(current),
             initialStartLanguage: "latex",
@@ -398,13 +439,14 @@ function createFullCommonStyleView(
             textChangeConvert: (newText) => {
               input.value = newText;
               updateMathSourceLayout();
-              dispatch(newText);
+              dispatch(newText, false);
               createProposal.feed(newText, editor.getCursor());
             },
             clusterFocus: () => {
               markMathSourceFocused();
             },
             loseFocus: () => {
+              surfaceWriter?.flush();
               boxContainsFocus = false;
               createProposal.close4();
               sameStepPanel(false);
@@ -412,15 +454,19 @@ function createFullCommonStyleView(
             undoCancel: () => undo(view.state, view.dispatch, view),
             heavyDo: () => redo(view.state, view.dispatch, view),
             openHeadBackCell: () => view.focus(),
+            deleteBlock: removeMathNode,
             vimInput: vimInputConfig(view.state),
             vimHooks: vimInputHooks(view),
-            ...exit,
+            ...(blockExit ?? {}),
           });
           blockCodeEditor = editor;
+          const keepBlockFocus = panelShouldOpen();
+          replacingSourceControl = true;
           blockSourceShell.replaceChildren(
             editor.view.dom,
             ...(blockLanguage ? [blockLanguage] : []),
           );
+          replacingSourceControl = false;
           editor.view.contentDOM.setAttribute(
             "aria-label",
             t("Math Source (LaTeX)"),
@@ -439,12 +485,8 @@ function createFullCommonStyleView(
               exitMathEditing();
               return;
             }
-            if (event.key === "Backspace" && editor.getText() === "") {
-              event.preventDefault();
-              removeMathNode();
-            }
           }, true);
-          if (panelShouldOpen()) {
+          if (keepBlockFocus || panelShouldOpen()) {
             requestAnimationFrame(() => {
               if (editor.view.hasFocus) return;
               editor.clusterFocus();
@@ -492,7 +534,11 @@ function createFullCommonStyleView(
       }
     }
 
-    function dispatch(newValueSource: string): void {
+    function dispatch(newValueSource: string, immediate = true): void {
+      if (!inline && surfaceWriter) {
+        surfaceWriter.schedule(newValueSource, immediate ? 0 : undefined);
+        return;
+      }
       const position2 = getPos();
       if (typeof position2 !== "number") return;
 
@@ -507,6 +553,7 @@ function createFullCommonStyleView(
     }
 
     function exitMathEditing(side: "before" | "after" = "after"): void {
+      surfaceWriter?.flush();
       const position2 = getPos();
       if (typeof position2 !== "number") return;
       const node = view.state.doc.nodeAt(position2);
@@ -537,17 +584,22 @@ function createFullCommonStyleView(
       view.focus();
     }
 
+    function focusFromBlockSurfaceEntry(): void {
+      if (inline || !view.editable) return;
+      boxContainsFocus = true;
+      sameStepPanel(true);
+      ensureBlockCodeEditor();
+      requestAnimationFrame(() => {
+        if (blockCodeEditor) blockCodeEditor.clusterFocus();
+        else input.focus();
+      });
+    }
+    dom.addEventListener(blockSurfaceFocusEvent, focusFromBlockSurfaceEntry);
+
     function removeMathNode(): void {
       const position2 = getPos();
       if (typeof position2 !== "number") return;
-      const node = view.state.doc.nodeAt(position2);
-      if (!node) return;
-
-      const tr = view.state.tr.delete(position2, position2 + node.nodeSize);
-
-      tr.setSelection(TextSelection.near(tr.doc.resolve(position2), -1));
-      view.dispatch(tr);
-      view.focus();
+      removeBlockSurfaceNode(view, position2, "math_block");
     }
 
     const handleCaretCommand = (
@@ -660,6 +712,7 @@ function createFullCommonStyleView(
     });
 
     input.addEventListener("blur", () => {
+      if (!inline && replacingSourceControl) return;
       boxContainsFocus = false;
       if (inline) setInlineMathInputFocus(view.dom, false);
 
@@ -669,6 +722,19 @@ function createFullCommonStyleView(
 
     (input as HTMLElement).addEventListener("keydown", (e) => {
       if (isImeComposingKey(e)) return;
+      if (
+        !inline &&
+        e.key === "Enter" &&
+        !e.shiftKey &&
+        !e.altKey &&
+        input.selectionStart === input.selectionEnd &&
+        ((e.ctrlKey || e.metaKey) || input.value === "")
+      ) {
+        e.preventDefault();
+        e.stopPropagation();
+        blockExit?.leaveTailCell();
+        return;
+      }
 
       const result3 = createProposal.keypress(e.key);
       if (result3.consume) {
@@ -819,6 +885,7 @@ function createFullCommonStyleView(
 
         if (sourceChanged) {
           mostAfterDispatch = newValueSource;
+          surfaceWriter?.accept(newValueSource);
           if (editingSource() !== newValueSource) replaceEditingSource(newValueSource);
             if (virtualized) drawVirtualPlaceholder();
         }
@@ -851,6 +918,9 @@ function createFullCommonStyleView(
       destroy: () => {
 
         boxContainsFocus = false;
+        previewScheduler.dispose();
+        dom.removeEventListener(blockSurfaceFocusEvent, focusFromBlockSurfaceEntry);
+        surfaceWriter?.dispose();
         if (inline) setInlineMathInputFocus(view.dom, false);
         if (inline) setInlineMathEditing(view.dom, false);
         unbindInlineMathSource();

@@ -51,7 +51,12 @@ const schema = new Schema({
   nodes: {
     doc: { content: "block+" },
     paragraph: { group: "block", content: "inline*" },
-    hardbreak: { inline: true, group: "inline", selectable: false },
+    hardbreak: {
+      inline: true,
+      group: "inline",
+      selectable: false,
+      attrs: { isInline: { default: false } },
+    },
     blockquote: { group: "block", content: "block+", defining: true },
     text: { group: "inline" },
     table: { ...tableSpec.table, content: "table_header_row table_row+" },
@@ -250,6 +255,76 @@ testCase("Enter on an empty list item leaves the list", () => {
   assertValue(listCount === 0 || after.doc.childCount > 1, "empty item should leave its list level");
 });
 
+testCase("Blockquote exit does not steal an enclosing list item", () => {
+  const item = (text: string) =>
+    listSchema.nodes.list_item.create(
+      null,
+      listSchema.nodes.paragraph.create(null, text ? listSchema.text(text) : null),
+    );
+  const list = listSchema.nodes.bullet_list.create(null, [item("first"), item("")]);
+  const quote = listSchema.nodes.blockquote.create(null, [list]);
+  const document = listSchema.nodes.doc.create(null, [quote]);
+  const state = EditorState.create({
+    schema: listSchema,
+    doc: document,
+    selection: TextSelection.near(document.resolve(firstEmptyParagraphPosition(document))),
+  });
+
+  assertValue(!isInsideBlockquoteBoundary(state), "inner list item must own the boundary");
+  assertValue(
+    !exitEmptyBlockquoteAtStart(state, () => {}),
+    "quote exit must not run while a list item is closer",
+  );
+  let after = state;
+  assertValue(
+    exitEmptyListItem(state, (tr) => {
+      after = state.apply(tr);
+    }),
+    "empty list item should still exit its list",
+  );
+  assertValue(containsBlockquoteNode(after.doc), "the outer blockquote disappeared");
+  assertValue(
+    after.doc.firstChild?.firstChild?.childCount === 1,
+    "the empty item should leave the list",
+  );
+  assertValue(
+    after.doc.firstChild?.lastChild?.type.name === "paragraph",
+    "the lifted item should remain a paragraph inside the quote",
+  );
+});
+
+testCase("Exiting a quote inside a list item keeps the list item", () => {
+  const item = listSchema.nodes.list_item.create(null, [
+    listSchema.nodes.paragraph.create(null, listSchema.text("lead")),
+    listSchema.nodes.blockquote.create(
+      null,
+      listSchema.nodes.paragraph.create(),
+    ),
+  ]);
+  const list = listSchema.nodes.bullet_list.create(null, [item]);
+  const document = listSchema.nodes.doc.create(null, [list]);
+  const state = EditorState.create({
+    schema: listSchema,
+    doc: document,
+    selection: TextSelection.near(document.resolve(firstEmptyParagraphPosition(document))),
+  });
+  assertValue(isInsideBlockquoteBoundary(state), "the nearest container is a quote");
+  let after = state;
+  const accepted = exitEmptyBlockquoteAtStart(state, (tr) => {
+    after = state.apply(tr);
+  });
+  assertValue(accepted, "the quote should exit");
+  assertValue(!containsBlockquoteNode(after.doc), "the quote wrapper remains");
+  assertValue(
+    after.doc.firstChild?.type.name === "bullet_list",
+    "the enclosing list disappeared",
+  );
+  assertValue(
+    after.doc.firstChild?.firstChild?.childCount === 2,
+    "the list item lost its original paragraph",
+  );
+});
+
 testCase("空表格开头退格删除整张表", () => {
   const doc = document(table2());
   const state = stateAt(doc, 3);
@@ -273,13 +348,13 @@ testCase("有文字的表格不被退格整表删除", () => {
   assertValue(!atEmptyTableCellOpenHead(state), "有文字时不应命中");
 });
 
-testCase("Shift+Enter always inserts a hard line break after another line break", () => {
+testCase("Shift+Enter inserts an inline soft break inside the paragraph", () => {
   let state = stateAt(document(paragraph("first")), 6);
   for (let index = 0; index < 2; index += 1) {
     const accepted = insertHardLineBreak(state, (tr) => {
       state = state.apply(tr);
     });
-    assertValue(accepted, "the hard-line-break command should accept Shift+Enter");
+    assertValue(accepted, "the soft-line-break command should accept Shift+Enter");
   }
   const block = state.doc.firstChild;
   assertValue(state.doc.childCount === 1, "Shift+Enter split the paragraph");
@@ -287,8 +362,10 @@ testCase("Shift+Enter always inserts a hard line break after another line break"
   assertValue(
     block.childCount === 3 &&
       block.child(1).type.name === "hardbreak" &&
-      block.child(2).type.name === "hardbreak",
-    "consecutive Shift+Enter presses did not stay inside one paragraph",
+      block.child(1).attrs.isInline === true &&
+      block.child(2).type.name === "hardbreak" &&
+      block.child(2).attrs.isInline === true,
+    "Shift+Enter did not insert inline soft breaks inside one paragraph",
   );
 });
 
