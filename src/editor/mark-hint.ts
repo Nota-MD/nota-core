@@ -431,7 +431,11 @@ function syncInlineMarkers(
         state.selection.from >= active.from &&
         state.selection.from <= active.to
       ) {
-        activeMarks.push(type.create());
+        activeMarks.push(
+          active.marker && type.spec.attrs && "marker" in type.spec.attrs
+            ? type.create({ marker: active.marker })
+            : type.create(),
+        );
       }
       if (!active.leftMarker) {
         const item = {

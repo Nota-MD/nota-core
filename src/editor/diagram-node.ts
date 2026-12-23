@@ -55,7 +55,7 @@ import {
   type EditorState,
   type Transaction,
 } from "@milkdown/kit/prose/state";
-import { blockSurfaceFocusRequest } from "./block-surface";
+import { blockSurfaceFocusRequest, replaceParagraphWithBlock } from "./block-surface";
 
 
 
@@ -475,13 +475,16 @@ export function createTypedDiagramBlock(
     identity: followMachineMarkRecognize(),
     language,
   });
-  const transaction = state.tr.replaceWith(
+  const result = replaceParagraphWithBlock(
+    state,
     position,
     $from.after($from.depth),
     node,
   );
-  transaction.setSelection(NodeSelection.create(transaction.doc, position));
-  return { from: position, transaction: transaction.scrollIntoView() };
+  if (!result) return null;
+  const transaction = result.transaction;
+  transaction.setSelection(NodeSelection.create(transaction.doc, result.position));
+  return { from: result.position, transaction: transaction.scrollIntoView() };
 }
 
 export const diagramFenceEnter = $prose(

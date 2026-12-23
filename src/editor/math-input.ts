@@ -1,4 +1,5 @@
 
+import { replaceParagraphWithBlock } from "./block-surface";
 
 
 
@@ -460,8 +461,15 @@ export function replaceEmptyMathBlockOnEnter(
   if (!emptyBlock) return false;
 
   const start = $from.before($from.depth);
-  const tr = state.tr.replaceWith(start, start + paragraph.nodeSize, emptyBlock);
-  tr.setSelection(NodeSelection.create(tr.doc, start));
+  const result = replaceParagraphWithBlock(
+    state,
+    start,
+    start + paragraph.nodeSize,
+    emptyBlock,
+  );
+  if (!result) return false;
+  const tr = result.transaction;
+  tr.setSelection(NodeSelection.create(tr.doc, result.position));
   tr.scrollIntoView();
   view.dispatch(tr);
   return true;

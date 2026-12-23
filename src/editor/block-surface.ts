@@ -1,4 +1,4 @@
-import type { Node as PMNode } from "@milkdown/kit/prose/model";
+import { Fragment, type Node as PMNode } from "@milkdown/kit/prose/model";
 import {
   Plugin,
   PluginKey,
@@ -574,6 +574,37 @@ export function createBlockSurfaceExitNavigator(
   };
 }
 
+/**
+ * Replace one paragraph with a block node. List items require a leading
+ * paragraph in the schema, so a block typed first keeps an empty placeholder
+ * before it; the list-item serializer omits that placeholder from Markdown.
+ */
+export function replaceParagraphWithBlock(
+  state: EditorState,
+  from: number,
+  to: number,
+  block: PMNode,
+): { position: number; transaction: Transaction } | null {
+  const resolved = state.doc.resolve(from);
+  const parent = resolved.parent;
+  const index = resolved.index();
+  if (parent.canReplaceWith(index, index + 1, block.type)) {
+    return {
+      position: from,
+      transaction: state.tr.replaceWith(from, to, block),
+    };
+  }
+  const paragraph = state.schema.nodes.paragraph;
+  if (!paragraph || parent.type.name !== "list_item") return null;
+  const placeholder = paragraph.create();
+  const replacement = Fragment.fromArray([placeholder, block]);
+  if (!parent.canReplace(index, index + 1, replacement)) return null;
+  return {
+    position: from + placeholder.nodeSize,
+    transaction: state.tr.replaceWith(from, to, replacement),
+  };
+}
+
 const bareFencePattern = /^(?:`{3,}|~{3,})$/;
 
 export function createBareFenceBlock(
@@ -586,9 +617,12 @@ export function createBareFenceBlock(
   if (!type) return null;
   const from = $from.before($from.depth);
   const to = $from.after($from.depth);
-  const transaction = state.tr.replaceWith(from, to, type.create());
-  transaction.setSelection(TextSelection.create(transaction.doc, from + 1));
-  return { from, transaction };
+  const result = replaceParagraphWithBlock(state, from, to, type.create());
+  if (!result) return null;
+  result.transaction.setSelection(
+    TextSelection.create(result.transaction.doc, result.position + 1),
+  );
+  return { from: result.position, transaction: result.transaction };
 }
 
 export const blockSurfaceKeyboardEntry = $prose(

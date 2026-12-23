@@ -835,11 +835,14 @@ export function createCodeBlockEditor(option: codeBlockEditorOptions): codeBlock
             key: "Enter",
             run: (target) => {
               if (target.composing) return false;
-              if (
-                target.state.doc.length === 0 &&
-                target.state.selection.main.empty &&
-                option.leaveTailCell
-              ) {
+              const selection = target.state.selection.main;
+              const line = target.state.doc.lineAt(selection.from);
+              const emptyLastLine =
+                selection.empty &&
+                target.state.doc.lineAt(target.state.doc.length).number === line.number &&
+                selection.from === line.to &&
+                line.text.trim() === "";
+              if (emptyLastLine && option.leaveTailCell) {
                 option.leaveTailCell();
                 return true;
               }

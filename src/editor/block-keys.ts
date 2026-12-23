@@ -110,6 +110,18 @@ function exitOneBlockquote(state: EditorState): Transaction | null {
   const childStart = $from.before($from.depth);
   const paragraph = state.schema.nodes.paragraph;
   const firstLine = quote.firstChild?.textContent.trim() ?? "";
+  const quoteParent = quoteDepth > 1 ? $from.node(quoteDepth - 1) : null;
+  const quoteIndex = quoteDepth > 1 ? $from.index(quoteDepth - 1) : -1;
+  const leadingPlaceholder =
+    quoteParent?.type.name === "list_item" &&
+    quoteIndex === 1 &&
+    quoteParent.child(0).type.name === "paragraph" &&
+    quoteParent.child(0).content.size === 0
+      ? quoteParent.child(0)
+      : null;
+  const replacementStart = leadingPlaceholder
+    ? quoteStart - leadingPlaceholder.nodeSize
+    : quoteStart;
   const markerOnlyAlert =
     child.content.size === 0 &&
     quote.childCount === 2 &&
@@ -117,14 +129,20 @@ function exitOneBlockquote(state: EditorState): Transaction | null {
     childIndex === 1;
 
   if (markerOnlyAlert && paragraph) {
-    const tr = state.tr.replaceWith(quoteStart, quoteEnd, paragraph.create());
-    tr.setSelection(TextSelection.create(tr.doc, quoteStart + 1));
+    const tr = state.tr.replaceWith(
+      replacementStart,
+      quoteEnd,
+      paragraph.create(),
+    );
+    tr.setSelection(TextSelection.create(tr.doc, replacementStart + 1));
     return tr.scrollIntoView();
   }
 
   if (quote.childCount === 1) {
-    const tr = state.tr.replaceWith(quoteStart, quoteEnd, quote.content);
-    tr.setSelection(TextSelection.near(tr.doc.resolve(quoteStart + 1), 1));
+    const tr = state.tr.replaceWith(replacementStart, quoteEnd, quote.content);
+    tr.setSelection(
+      TextSelection.near(tr.doc.resolve(replacementStart + 1), 1),
+    );
     return tr.scrollIntoView();
   }
 

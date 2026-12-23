@@ -22,7 +22,7 @@ import {
   searchLanguages,
   relatedLanguages,
 } from "./code-block";
-import { blockSurfaceFocusRequest } from "./block-surface";
+import { blockSurfaceFocusRequest, replaceParagraphWithBlock } from "./block-surface";
 import { languageIcon } from "./lang-icon";
 
 const candidateLimit = 3;
@@ -228,19 +228,21 @@ export const encloseBarLanguageFillAll = $prose(
             close();
             return;
           }
-          const before = state.doc.resolve(from);
-          const index = before.index();
-          if (!before.parent.canReplaceWith(index, index + 1, type)) {
+          const node = type.create({ language });
+          const result = replaceParagraphWithBlock(state, from, to, node);
+          if (!result) {
             close();
             return;
           }
-
-          const node = type.create({ language });
-          const tr = state.tr.replaceWith(from, to, node);
-          tr.setSelection(TextSelection.near(tr.doc.resolve(Math.min(from + 1, tr.doc.content.size))));
+          const tr = result.transaction;
+          tr.setSelection(
+            TextSelection.near(
+              tr.doc.resolve(Math.min(result.position + 1, tr.doc.content.size)),
+            ),
+          );
           view.dispatch(tr.scrollIntoView());
           close();
-          if (!blockSurfaceFocusRequest(view, from)) view.focus();
+          if (!blockSurfaceFocusRequest(view, result.position)) view.focus();
         };
 
         const heavyDraw = () => {
