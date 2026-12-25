@@ -24,6 +24,7 @@ import {
   emphasisUnderscoreInputRule,
   inlineCodeInputRule,
   insertHrInputRule,
+  remarkLineBreak,
   strongInputRule,
   strongKeymap,
   syncHeadingIdPlugin,
@@ -36,6 +37,8 @@ const removedCommonmarkPlugins = new Set<unknown>([
   strongKeymap,
   emphasisKeymap,
   syncHeadingIdPlugin,
+  remarkLineBreak.plugin,
+  remarkLineBreak.options,
 ]);
 
 import { joinFrontMatter } from "@/editor/front-matter";
@@ -483,6 +486,9 @@ export async function installConfigureActualExample(
             markHint,
           ],
     )
+    // Keep the newline splitter after escape preservation: remarkLineBreak
+    // replaces text nodes with new ones that have no source positions.
+    .use(remarkLineBreak)
 
     .use(
       readOnly

@@ -297,7 +297,7 @@ await testCase("敲进 `\\fr`：弹窗自己开了，第一条是 `\\frac`", () 
   typeEnter(dom, "\\fr");
   const popup2 = find(dom, "nota-math-suggest") as fakeElement;
   equal(popup2.hidden, false, "弹窗开了");
-  equal(number2(popup2, "nota-math-suggest-item"), 1, "`\\fr` 只挑得到一条");
+  assertion(number2(popup2, "nota-math-suggest-item") >= 1, "`\\fr` should suggest at least one command");
   equalPendingName(popup2, "\\frac");
 });
 
@@ -353,13 +353,18 @@ await testCase("点一条候选：收下它（走的是同一个「写进源码�
   const popup2 = find(dom, "nota-math-suggest") as fakeElement;
   const line = (popup2 as unknown as { childNodes: fakeElement[] }).childNodes;
   assertion(line.length >= 2, "`\\i` 该挑出不止一条");
-  const thinkWant = line[1] as fakeElement;
+  const thinkWant = line.find(
+    (candidate) =>
+      candidate.childNodes.find((c) => c.classList.contains("nota-math-suggest-name"))?.textContent ===
+      "\\int",
+  );
+  assertion(thinkWant, "`\\int` candidate is missing");
   const name2 = thinkWant.childNodes.find((c) =>
     c.classList.contains("nota-math-suggest-name"),
   )?.textContent;
 
   thinkWant.dispatch("mousedown");
-  equal(readSource(getState().doc.nodeAt(blockPosition) as never), `\\int_{}^{}`, "文档里是第二条的插入体");
+  equal(readSource(getState().doc.nodeAt(blockPosition) as never), `\\int_{}^{}`, "文档里是所选候选的插入体");
   equal(box2.value.startsWith(name2 ?? "？"), true, `源码框里是 ${name2}`);
   equal(popup2.hidden, true, "点完收起来");
 });

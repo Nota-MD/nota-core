@@ -33,6 +33,41 @@ function positionOf(start: number, end: number): MarkdownPosition {
   };
 }
 
+/**
+ * mdast strips list indentation and blockquote markers from text values while
+ * the raw slice still contains them on continuation lines. Skip only those
+ * structural prefixes, never whitespace that belongs to the visible value.
+ */
+function skipContinuationPrefix(
+  raw: string,
+  rawAt: number,
+  nextValue: string | undefined,
+): number {
+  if (
+    nextValue === undefined ||
+    nextValue === "\n" ||
+    nextValue === "\r" ||
+    nextValue === " " ||
+    nextValue === "\t"
+  ) {
+    return rawAt;
+  }
+  let at = rawAt;
+  while (at < raw.length) {
+    if (raw[at] === " " || raw[at] === "\t") {
+      at += 1;
+      continue;
+    }
+    if (raw[at] === ">") {
+      at += 1;
+      if (raw[at] === " ") at += 1;
+      continue;
+    }
+    break;
+  }
+  return at;
+}
+
 function escapeTextNode(node: MarkdownNode, source: string): MarkdownNode[] | null {
   const start = node.position?.start?.offset;
   const end = node.position?.end?.offset;
@@ -47,12 +82,14 @@ function escapeTextNode(node: MarkdownNode, source: string): MarkdownNode[] | nu
   let rawTextAt = 0;
   let valueTextAt = 0;
   while (rawAt < raw.length) {
+    const rawCharacter = raw[rawAt];
+    const valueCharacter = value[valueAt];
     const symbol = raw[rawAt + 1];
     if (
-      raw[rawAt] === "\\" &&
+      rawCharacter === "\\" &&
       symbol !== undefined &&
       escapablePunctuation.has(symbol) &&
-      value[valueAt] === symbol
+      valueCharacter === symbol
     ) {
       if (valueAt > valueTextAt) {
         children.push({
@@ -72,7 +109,21 @@ function escapeTextNode(node: MarkdownNode, source: string): MarkdownNode[] | nu
       valueTextAt = valueAt;
       continue;
     }
-    if (raw[rawAt] !== value[valueAt]) return null;
+    if (valueCharacter === "\n") {
+      let lineEnd = rawAt;
+      while (raw[lineEnd] === " " || raw[lineEnd] === "\t") lineEnd += 1;
+      if (raw[lineEnd] === "\r" && raw[lineEnd + 1] === "\n") {
+        lineEnd += 2;
+      } else if (raw[lineEnd] === "\n") {
+        lineEnd += 1;
+      } else {
+        return null;
+      }
+      rawAt = skipContinuationPrefix(raw, lineEnd, value[valueAt + 1]);
+      valueAt += 1;
+      continue;
+    }
+    if (rawCharacter !== valueCharacter) return null;
     rawAt += 1;
     valueAt += 1;
   }
@@ -84,7 +135,7 @@ function escapeTextNode(node: MarkdownNode, source: string): MarkdownNode[] | nu
       position: positionOf(start + rawTextAt, end),
     });
   }
-  return children.length > 1 || children[0]?.type === "notaEscape"
+  return children.length > 0 && (children.length > 1 || children[0]?.type === "notaEscape")
     ? children
     : null;
 }

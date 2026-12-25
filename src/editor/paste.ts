@@ -233,13 +233,19 @@ export function looksLikeMarkdownSource(text: string): boolean {
   if (/^(?:```|~~~)[^\n]*\n[\s\S]*\n(?:```|~~~)\s*$/m.test(source)) return true;
   const lines = source.split("\n");
   if (lines.length >= 2 && isTwoRowTable(lines[0] ?? "", lines[1] ?? "")) return true;
-  const signals = [
+  const blockSignals = [
     /^#{1,6}\s+\S/m,
     /^>\s+\S/m,
     /^(?:[-+*]|\d+\.)\s+\S/m,
     /!?\[[^\]]*]\([^)]*\)/m,
   ].filter((rule) => rule.test(source)).length;
-  return signals >= 2;
+  const inlineSignals = [
+    /\\[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~]/m,
+    /`[^`\n]+`/m,
+    /(?<!\\)(?:\*\*(?=\S)[^\n]*?\S\*\*|__(?=\S)[^\n]*?\S__)/m,
+    /(?<!\\)\*(?=\S)[^*\n]*?[^\s*]\*(?!\*)/m,
+  ].filter((rule) => rule.test(source)).length;
+  return blockSignals + inlineSignals >= 2;
 }
 
 function pasteBecomeTable(

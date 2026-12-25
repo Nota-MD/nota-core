@@ -1,5 +1,7 @@
 import { readFileSync } from "node:fs";
 
+import { fromMarkdown } from "mdast-util-from-markdown";
+
 import { preserveInlineEscapes } from "@/editor/inline-escape";
 
 let passed = 0;
@@ -82,10 +84,97 @@ testCase("ordinary text is left unchanged", () => {
   assert(tree.children?.[0]?.children?.[0] === node, "ordinary text was replaced");
 });
 
+function collectEscapes(tree: NodeLike): string[] {
+  const values: string[] = [];
+  const visit = (node: NodeLike): void => {
+    if (node.type === "notaEscape") values.push(node.value ?? "");
+    node.children?.forEach(visit);
+  };
+  visit(tree);
+  return values;
+}
+
+testCase("the reported multiline list keeps its last-line escape", () => {
+  const source = [
+    "* 行首星号优先列表，不是强调",
+    "*foo*bar",
+    "foo_bar_baz",
+    "a_*b*_c",
+    "***triple***",
+    "**a *b* c**",
+    "\\*not italic\\*",
+  ].join("\n");
+  const tree = fromMarkdown(source) as unknown as NodeLike;
+  preserveInlineEscapes(tree, source);
+  assert(
+    JSON.stringify(collectEscapes(tree)) === JSON.stringify(["*", "*"]),
+    `list escapes were lost: ${JSON.stringify(collectEscapes(tree))}`,
+  );
+  const paragraph = tree.children?.[0]?.children?.[0]?.children?.[0];
+  const tail = paragraph?.children?.slice(-3).map((node) => `${node.type}:${node.value ?? ""}`);
+  assert(
+    JSON.stringify(tail) ===
+      JSON.stringify(['notaEscape:*', 'text:not italic', 'notaEscape:*']),
+    `escaped new line lost its semantic nodes: ${JSON.stringify(tail)}`,
+  );
+});
+
+testCase("indented list continuation keeps escapes after source serialization", () => {
+  const source = [
+    "* 行首星号优先列表，不是强调",
+    "  *foo*bar",
+    "  foo_bar_baz",
+    "  a_*b*_c",
+    "  ***triple***",
+    "  **a *b* c**",
+    "  \\*not italic\\*",
+  ].join("\n");
+  const tree = fromMarkdown(source) as unknown as NodeLike;
+  preserveInlineEscapes(tree, source);
+  assert(
+    JSON.stringify(collectEscapes(tree)) === JSON.stringify(["*", "*"]),
+    `indented list escapes were lost: ${JSON.stringify(collectEscapes(tree))}`,
+  );
+  const paragraph = tree.children?.[0]?.children?.[0]?.children?.[0];
+  const tail = paragraph?.children?.slice(-3).map((node) => `${node.type}:${node.value ?? ""}`);
+  assert(
+    JSON.stringify(tail) ===
+      JSON.stringify(['notaEscape:*', 'text:not italic', 'notaEscape:*']),
+    `indented continuation did not align raw source: ${JSON.stringify(tail)}`,
+  );
+});
+
+testCase("blockquote continuation keeps escapes after blockquote markers", () => {
+  const source = "> first line\n> \\*not italic\\*";
+  const tree = fromMarkdown(source) as unknown as NodeLike;
+  preserveInlineEscapes(tree, source);
+  assert(
+    JSON.stringify(collectEscapes(tree)) === JSON.stringify(["*", "*"]),
+    `blockquote escapes were lost: ${JSON.stringify(collectEscapes(tree))}`,
+  );
+});
+
+testCase("escaped backslashes and punctuation stay separate semantic nodes", () => {
+  const source = "* a \\\\* b\n  c \\* d";
+  const tree = fromMarkdown(source) as unknown as NodeLike;
+  preserveInlineEscapes(tree, source);
+  assert(
+    JSON.stringify(collectEscapes(tree)) === JSON.stringify(["\\", "*"]),
+    `backslash and star escapes were lost: ${JSON.stringify(collectEscapes(tree))}`,
+  );
+});
+
 testCase("parser and serializer both preserve escaped punctuation", () => {
   const assembly = readFileSync("src/editor/assemble.ts", "utf8");
   const escape = readFileSync("src/editor/inline-escape.ts", "utf8");
   assert(assembly.includes("remarkInlineEscapePlugins"), "the escape remark plugin is not installed");
+  assert(assembly.includes("remarkLineBreak.plugin"), "remarkLineBreak was not moved out of commonmark");
+  const escapeAt = assembly.indexOf("...remarkInlineEscapePlugins");
+  const lineBreakAt = assembly.indexOf(".use(remarkLineBreak)");
+  assert(
+    escapeAt >= 0 && lineBreakAt > escapeAt,
+    "remarkLineBreak runs before escape preservation and strips source positions",
+  );
   assert(escape.includes('state.addNode("text", undefined, `\\\\${symbol}`)'),
     "the escape serializer no longer writes literal backslash text");
 });

@@ -188,6 +188,21 @@ testCase("样本必须**单独立得住**：`\\right` 出来了就得有 `\\left
   equal(get(withoutPhysics, "\\right")?.sample, "\\left. x \\right)", "`\\right` 的样本换成了一条能独立渲染的");
 });
 
+testCase("extended commands including \\LaTeX are suggested by prefix", () => {
+  for (const command of ["\\LaTeX", "\\TeX", "\\mathbb", "\\mathcal", "\\sin", "\\limsup"]) {
+    assertion(get(withoutPhysics, command), `${command} is missing from the suggestion table`);
+  }
+  equalColumns(
+    pickCandidate(withoutPhysics, "LaTeX").map((item4) => item4.command),
+    ["\\LaTeX"],
+    "full LaTeX wordmark prefix",
+  );
+  const latexPrefix = pickCandidate(withoutPhysics, "La").map((item4) => item4.command);
+  assertion(latexPrefix.includes("\\LaTeX"), `\\LaTeX missing from \\La candidates: ${JSON.stringify(latexPrefix)}`);
+  const limitsPrefix = pickCandidate(withoutPhysics, "li").map((item4) => item4.command);
+  assertion(limitsPrefix.includes("\\limits"), `\\limits missing from \\li candidates: ${JSON.stringify(limitsPrefix)}`);
+});
+
 testCase("context-only commands use renderable operator examples", () => {
   equal(
     get(withoutPhysics, "\\limits")?.sample,

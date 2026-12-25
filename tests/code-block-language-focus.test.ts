@@ -126,6 +126,13 @@ testCase("code padding stays compact and line-number gutters stay aligned", () =
   );
 });
 
+testCase("code blocks keep equal top and bottom spacing", () => {
+  assertValue(
+    /\.editor-mount \.ProseMirror pre\s*\{[\s\S]*?margin:\s*30px 0;/s.test(blocksCss),
+    "code blocks still use unequal top and bottom spacing",
+  );
+});
+
 testCase("external document themes cannot clip the language picker below code blocks", () => {
   assertValue(
     /\.editor-mount \.ProseMirror pre\s*\{[^}]*overflow:\s*visible !important;/s.test(

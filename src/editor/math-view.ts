@@ -65,6 +65,7 @@ import {
   isImeComposingKey,
 } from "./math-inline-events";
 import { vimInputConfig, vimInputHooks } from "./plugin-vim-input";
+import { verticalMove } from "./plugin-vim-text";
 import { createMathViewElements } from "./math-view-dom";
 import { createDeferredMathView } from "./math-view-deferred";
 import { shouldHydrateNearViewport } from "./large-doc";
@@ -584,6 +585,32 @@ function createFullCommonStyleView(
       view.focus();
     }
 
+    function moveInlineMathVertically(direction: 1 | -1): boolean {
+      if (!inline) return false;
+      const position2 = getPos();
+      if (typeof position2 !== "number") return false;
+      const node = view.state.doc.nodeAt(position2);
+      if (!node) return false;
+      const box = input.getBoundingClientRect();
+      const target = verticalMove(
+        view,
+        position2,
+        direction,
+        box.left + box.width / 2,
+      );
+      if (target === position2) return true;
+      const to2 = target;
+      setInlineMathEditing(view.dom, false);
+      setInlineMathInputFocus(view.dom, false);
+      createProposal.close4();
+      const selection = exactTextSelection(view.state, to2);
+      const tr = view.state.tr.setSelection(selection);
+      tr.setMeta(commonStyleCurrentKey, selection.from);
+      view.dispatch(tr.scrollIntoView());
+      view.focus();
+      return true;
+    }
+
     function focusFromBlockSurfaceEntry(): void {
       if (inline || !view.editable) return;
       boxContainsFocus = true;
@@ -667,6 +694,15 @@ function createFullCommonStyleView(
           return true;
         }
       }
+      if (
+        command.type === "move" &&
+        inline &&
+        (command.key === "ArrowUp" || command.key === "ArrowDown") &&
+        !(event instanceof KeyboardEvent && event.shiftKey)
+      ) {
+        moveInlineMathVertically(command.key === "ArrowUp" ? -1 : 1);
+        return true;
+      }
       if (command.type === "commit" && inline) {
         exitMathEditing();
         return true;
@@ -739,6 +775,7 @@ function createFullCommonStyleView(
       const result3 = createProposal.keypress(e.key);
       if (result3.consume) {
         e.preventDefault();
+        e.stopPropagation();
         return;
       }
 

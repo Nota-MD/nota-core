@@ -89,7 +89,8 @@
 }
 
 .editor-mount .ProseMirror pre {
-  margin: 12px 0 30px;
+  /* Equal top and bottom gaps; sibling margins collapse with these. */
+  margin: 30px 0;
 
 
 

@@ -366,6 +366,24 @@ testCase("Markdown 源码优先交给上游解析", () => {
   equal(looksLikeMarkdownSource("| a | b |\n| --- | --- |"), true, "Markdown 表格");
   equal(looksLikeMarkdownSource("# 标题\n- 项目\n[链接](https://example.com)"), true, "成组 Markdown");
   equal(looksLikeMarkdownSource("普通的两行\n文字内容"), false, "普通正文");
+  equal(
+    looksLikeMarkdownSource([
+      "* 行首星号优先列表，不是强调",
+      "*foo*bar",
+      "foo_bar_baz",
+      "a_*b*_c",
+      "***triple***",
+      "**a *b* c**",
+      "\\*not italic\\*",
+    ].join("\n")),
+    true,
+    "list plus inline Markdown syntax",
+  );
+  equal(
+    looksLikeMarkdownSource("const ratio = a * b * c;\nreturn ratio;"),
+    false,
+    "arithmetic stars and code are not Markdown",
+  );
 });
 
 testCase("粘贴分流顺序：Markdown 表格 → 其他 Markdown → 代码", () => {

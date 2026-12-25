@@ -341,7 +341,8 @@ export function serializeInlineBlock(
       at.set(documentOffset, source.length);
       continue;
     }
-    if (!child.isText) return null;
+    const escape = child.type.name === "notaEscape";
+    if (!child.isText && !escape) return null;
     const current = markUsesOn(child, marks);
     if (current === null) return null;
 
@@ -358,8 +359,21 @@ export function serializeInlineBlock(
     emit("left", opening);
     previous = current;
 
-    const text = child.text ?? "";
     const sourceStart = source.length;
+    if (escape) {
+      const rawSymbol = child.attrs.symbol;
+      const symbol =
+        typeof rawSymbol === "string" && rawSymbol.length > 0
+          ? rawSymbol
+          : "\\";
+      at.set(documentOffset, sourceStart);
+      source += `\\${symbol}`;
+      at.set(documentOffset + child.nodeSize, source.length);
+      pushSegment(segments, symbol, current);
+      documentOffset += child.nodeSize;
+      continue;
+    }
+    const text = child.text ?? "";
     for (let offset = 0; offset <= text.length; offset++) {
       at.set(documentOffset + offset, sourceStart + offset);
     }
